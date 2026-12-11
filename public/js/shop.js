@@ -119,7 +119,7 @@ function setQty(id, q) {
   else G.cart[id] = q;
   saveCart();
 }
-function addToCart(id) {
+function addToCart(id, manba) {
   const p = G.pmap[id]; if (!p) return;
   if (p.stock <= 0) return toast(`${p.name} shu mahsulotdan afsuski qolmadi`, 'err');
   const cur = G.cart[id] || 0, st = stepOf(p);
@@ -127,6 +127,7 @@ function addToCart(id) {
   G.cart[id] = clampR(cur + st);
   saveCart(); hap('light');
   const b = $(`.card[data-id="${CSS.escape(id)}"] .add`);
+  HARAKAT.savatga(manba || b);
   if (b) { let c = $('.cnt', b); if (!c) { c = document.createElement('span'); c.className = 'cnt'; b.appendChild(c); } c.textContent = fmtNum(G.cart[id]); }
 }
 
@@ -141,7 +142,7 @@ function stockHtml(p) {
 }
 function cardHtml(p, i) {
   const out = p.stock <= 0, n = G.cart[p.id];
-  return `<div class="card ${out ? 'out' : ''}" data-id="${esc(p.id)}" style="animation-delay:${Math.min(i, 14) * 25}ms">
+  return `<div class="card kutadi ${out ? 'out' : ''}" data-id="${esc(p.id)}">
     <div class="timg ph">${p.isNew ? '<span class="badge-new">YANGI</span>' : ''}<img loading="lazy" decoding="async" alt="${esc(p.name)}" src="${esc(asset(p.img))}" onload="this.parentNode.classList.remove('ph')" onerror="this.parentNode.classList.remove('ph')"></div>
     <div class="cbody"><div class="cname">${esc(p.name)}</div><div class="csize">${esc(p.size || catLabel(p.cat))}</div>${stockHtml(p)}
       <div class="cfoot"><div class="price">${fmtNum(p.price)}<small>$${p.unit === 'metr' ? ' / m' : ''}</small></div>
@@ -168,6 +169,7 @@ function viewShop() {
     const list = filterProducts();
     $('#cnt').textContent = list.length ? `${list.length} ta mahsulot` : '';
     grid.innerHTML = list.length ? list.map(cardHtml).join('') : `<div class="empty" style="grid-column:1/-1">${ic('gem')}<h3>${G.cat === 'new' ? 'Hozircha yangilik yo\'q' : 'Hech narsa topilmadi'}</h3><p>${G.q ? 'Boshqa so\'z bilan qidirib ko\'ring' : "Bu bo'limga tez orada mahsulot qo'shiladi"}</p></div>`;
+    HARAKAT.kartalar(grid);
   };
   draw();
   const q = $('#q');
@@ -180,7 +182,7 @@ function viewShop() {
   };
   grid.onclick = (e) => {
     const card = e.target.closest('.card'); if (!card) return;
-    if (e.target.closest('.add')) { addToCart(card.dataset.id); return; }
+    if (e.target.closest('.add')) { addToCart(card.dataset.id, e.target.closest('.add')); return; }
     openProduct(card.dataset.id);
   };
 }
@@ -201,12 +203,13 @@ function openProduct(id) {
         : `<button class="btn block" id="addb">${ic('plus')} Savatga qo'shish</button>`}</div>`;
     const set = (q) => { setQty(id, q); draw(); refreshGridBadge(id); };
     const $b = (x) => $(x, s.el);
-    if ($b('#addb')) $b('#addb').onclick = () => { addToCart(id); draw(); };
+    if ($b('#addb')) $b('#addb').onclick = () => { addToCart(id, $b('#addb')); draw(); };
     if ($b('#m')) $b('#m').onclick = () => set(n - st);
     if ($b('#pl')) $b('#pl').onclick = () => set(n + st);
     if ($b('#qv')) $b('#qv').onchange = (e) => set(parseFloat(String(e.target.value).replace(',', '.')) || 0);
     if ($b('#gocart')) $b('#gocart').onclick = () => { s.close(); G.go('cart'); };
   };
+  HARAKAT.oyna(s);
   draw();
 }
 function refreshGridBadge(id) {

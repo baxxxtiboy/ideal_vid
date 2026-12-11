@@ -1,0 +1,35 @@
+/* =====================================================================
+   HARAKAT.CSS — minimalistik animatsiyalar (js/harakat.js bilan)
+   ===================================================================== */
+:root{--silliq:cubic-bezier(.2,.8,.2,1)}
+@keyframes h-kel{from{opacity:0;transform:translateY(12px)}}
+@keyframes h-rasm{from{opacity:0;transform:scale(.96)}}
+
+/* ---------- Kartochkalar: ko'ringanda asta ko'tariladi ---------- */
+.card.kutadi{animation:none;opacity:0;translate:0 18px}
+.card.kutadi.korindi{opacity:1;translate:0 0;transition:opacity .6s ease,translate .7s var(--silliq),transform .18s,border-color .2s,box-shadow .2s}
+@media(hover:hover){
+  .card:hover{transform:translateY(-3px)}
+  .card .timg img{transition:transform .6s var(--silliq)}
+}
+
+/* ---------- Mahsulot oynasi: rasm, keyin matnlar ---------- */
+.pz-kel .pz-img{animation:h-rasm .55s var(--silliq) both}
+.pz-kel .pz-img img{animation:h-rasm .7s var(--silliq) .08s both}
+.pz-kel .pz-name{animation:h-kel .5s var(--silliq) .12s both}
+.pz-kel .pz-meta{animation:h-kel .5s var(--silliq) .18s both}
+.pz-kel .pz-price{animation:h-kel .5s var(--silliq) .24s both}
+.pz-kel .cstock{animation:h-kel .5s var(--silliq) .3s both}
+.pz-kel .sheet-body>div:last-child{animation:h-kel .5s var(--silliq) .36s both}
+
+/* ---------- Savatga uchgan nuqta va belgi ---------- */
+.uchar-nuqta{position:fixed;z-index:1002;width:12px;height:12px;border-radius:50%;pointer-events:none;background:var(--grad);box-shadow:0 0 14px rgba(212,175,55,.8)}
+.bdg.sakra{animation:h-sakra .5s var(--silliq)}
+@keyframes h-sakra{35%{transform:scale(1.45)}70%{transform:scale(.92)}}
+.add:active{transform:scale(.88)}
+
+/* ---------- Bo'lim almashishi ---------- */
+#view.kirdi{animation:h-kel .4s var(--silliq) backwards}
+
+/* O'chirilgan bo'lsa */
+.harakatsiz .card.kutadi{opacity:1;translate:none}

@@ -40,6 +40,7 @@ G.go = (t, first) => {
   G.tab = t;
   $$('.tabbar .tab').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   if (!first) window.scrollTo({ top: 0 });
+  HARAKAT.bolim($('#view'));
   ({ shop: viewShop, cart: viewCart, debt: viewDebt, profile: viewProfile })[t]();
 };
 
@@ -57,6 +58,7 @@ function adminGo(t, first) {
   G.atab = t;
   $$('.tabbar .tab').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   if (!first) window.scrollTo({ top: 0 });
+  HARAKAT.bolim($('#view'));
   todaySig = '';
   G.adminViews[t]();
 }

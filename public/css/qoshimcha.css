@@ -1,0 +1,96 @@
+/* =====================================================================
+   QOSHIMCHA.CSS — sevimlilar, ulashish, ish namunalari, baholar,
+   promo-kod, buyurtma bosqichlari, statistika grafigi
+   ===================================================================== */
+
+/* ---- Sevimlilar (♡) */
+.fav{position:absolute;top:6px;right:6px;z-index:2;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(7,7,10,.55);color:#f3efe3;border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(4px);transition:transform .15s,color .2s}
+.fav .ic{width:16px;height:16px}
+.fav:active{transform:scale(.85)}
+.fav.on{color:#ff5a6e}
+.fav.on .ic,.pz-btn.on .ic{fill:currentColor}
+
+/* ---- Yulduzlar */
+.stars{display:inline-flex;gap:1px;line-height:1}
+.stars i{font-style:normal;font-size:12px;color:rgba(212,175,55,.25)}
+.stars i.on{color:var(--gold)}
+.crate{display:flex;align-items:center;gap:6px;margin-top:3px}
+.crate small{font:700 10px 'Montserrat';color:var(--mut)}
+
+/* ---- Mahsulot oynasi: sevimli / ulashish, baho */
+.pz-acts{display:flex;gap:8px;justify-content:center;margin:10px 0 2px}
+.pz-btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:99px;border:1px solid var(--line);
+  background:var(--card);color:var(--mut);font:700 10.5px 'Montserrat';letter-spacing:.06em}
+.pz-btn .ic{width:15px;height:15px}
+.pz-btn.on{color:#ff5a6e;border-color:rgba(255,90,110,.35)}
+.pz-rate{display:flex;align-items:center;gap:8px;margin-top:4px}
+.pz-rate .stars i{font-size:15px}
+.pz-rate span{font:600 11.5px 'Montserrat';color:var(--mut)}
+
+/* ---- Mijozlar fikri */
+.rv-form{padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);margin-bottom:12px}
+.rv-pick{display:flex;gap:4px;justify-content:center;margin-bottom:10px}
+.rv-pick button{font-size:30px;line-height:1;color:rgba(212,175,55,.25);transition:transform .15s,color .15s}
+.rv-pick button.on{color:var(--gold)}
+.rv-pick button:active{transform:scale(.85)}
+.rv-form textarea{width:100%;margin-bottom:10px}
+.rv{padding:11px 2px;border-bottom:1px solid var(--line)}
+.rv:last-child{border-bottom:0}
+.rv-h{display:flex;align-items:center;gap:8px;font-size:13px}
+.rv p{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--txt);opacity:.9}
+
+/* ---- Ish namunalari (rasm + video) */
+.ishlar{margin:2px 0 14px}
+.ish-h{display:flex;align-items:center;gap:7px;margin:0 2px 8px;font:700 11px 'Montserrat';letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
+.ish-h .ic{width:15px;height:15px}
+.ish-row{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:none}
+.ish-row::-webkit-scrollbar{display:none}
+.ish{position:relative;flex:none;width:118px;scroll-snap-align:start;text-align:left;border-radius:14px;overflow:hidden;
+  border:1px solid var(--line);background:var(--card);transition:transform .15s,border-color .2s}
+.ish:active{transform:scale(.97)}
+.ish img,.ish video{display:block;width:100%;height:132px;object-fit:cover;background:#111;pointer-events:none}
+.ish small{display:block;padding:6px 8px 7px;font:700 10px 'Montserrat';color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ish .pl{position:absolute;top:47px;left:50%;translate:-50% 0;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(7,7,10,.6);color:var(--gold);border:1px solid rgba(212,175,55,.5)}
+.ish .pl .ic{width:16px;height:16px;fill:currentColor}
+.gal-big{border-radius:16px;overflow:hidden;background:#000;display:grid;place-items:center}
+.gal-big img,.gal-big video{display:block;max-width:100%;max-height:64vh;margin:auto}
+.gal-th{margin-top:12px}
+.gal-th .ish{width:70px}
+.gal-th .ish img,.gal-th .ish video{height:70px}
+.gal-th .ish .pl{top:16px;width:30px;height:30px}
+.gal-th .ish.on{border-color:var(--gold)}
+
+/* ---- Promo-kod */
+.promo{display:flex;gap:8px;align-items:center;margin-top:12px}
+.promo .inp{flex:1;margin:0}
+.promo input{text-transform:uppercase}
+
+/* ---- Buyurtma bosqichlari */
+.stages{display:grid;grid-template-columns:repeat(4,1fr);margin:4px 0 14px;position:relative}
+.stg{position:relative;text-align:center;padding-top:20px}
+.stg::before{content:'';position:absolute;top:6px;left:-50%;width:100%;height:2px;background:var(--line)}
+.stg:first-child::before{display:none}
+.stg.on::before{background:var(--gold)}
+.stg i{position:absolute;top:0;left:50%;translate:-50% 0;width:14px;height:14px;border-radius:50%;border:2px solid var(--line2);background:var(--bg)}
+.stg.on i{border-color:var(--gold);background:var(--gold);box-shadow:0 0 0 4px rgba(212,175,55,.15)}
+.stg b{display:block;font:700 9.5px 'Montserrat';letter-spacing:.04em;color:var(--mut)}
+.stg.on b{color:var(--txt)}
+.stg small{display:block;font-size:9px;color:var(--mut);margin-top:2px}
+
+/* ---- Statistika */
+.bars{display:flex;align-items:flex-end;gap:2px;height:150px;padding:10px;border-radius:var(--r);border:1px solid var(--line);background:var(--card)}
+.bar{flex:1;height:100%;display:flex;align-items:flex-end}
+.bar i{display:block;width:100%;min-height:2px;border-radius:3px 3px 0 0;background:var(--grad);opacity:.85}
+.bar:hover i{opacity:1}
+.bars-x{display:flex;justify-content:space-between;margin:6px 4px 0;font:600 10.5px 'Montserrat';color:var(--mut)}
+.toprow{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.toprow .tn{flex:none;min-width:26px;font:700 15px var(--serif);color:var(--gold)}
+.toprow .tb{flex:1;min-width:0}
+.toprow .tb b{display:block;font:700 13px 'Montserrat';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toprow .tl{height:4px;margin-top:6px;border-radius:4px;background:var(--line)}
+.toprow .tl i{display:block;height:100%;border-radius:4px;background:var(--grad)}
+.toprow .tr{text-align:right}
+.toprow .tr b{display:block;font:700 17px var(--serif)}
+.toprow .tr small{font-size:10.5px}

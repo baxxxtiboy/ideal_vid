@@ -102,6 +102,9 @@ function updateBadge() {
 }
 const cartItems = () => Object.keys(G.cart).map((id) => ({ p: G.pmap[id], qty: G.cart[id] })).filter((x) => x.p).map((x) => ({ ...x, sum: clampR(x.p.price * x.qty) }));
 const cartTotal = () => clampR(cartItems().reduce((s, x) => s + x.sum, 0));
+G.promo = null;   // { code, percent } — savatda qo'llangan promo-kod
+const promoCut = () => (G.promo ? clampR((cartTotal() * G.promo.percent) / 100) : 0);
+const cartPay = () => clampR(cartTotal() - promoCut());
 
 G.loadProducts = async () => {
   const r = await api('/products');
@@ -131,9 +134,56 @@ function addToCart(id, manba) {
   if (b) { let c = $('.cnt', b); if (!c) { c = document.createElement('span'); c.className = 'cnt'; b.appendChild(c); } c.textContent = fmtNum(G.cart[id]); }
 }
 
+/* ---------- Sevimlilar (har bir akkaunt uchun shu qurilmada saqlanadi) ---------- */
+const favKey = () => 'giv_fav_' + (G.me ? G.me.id : '');
+G.fav = new Set();
+G.loadFav = () => { try { G.fav = new Set(JSON.parse(localStorage.getItem(favKey()) || '[]')); } catch { G.fav = new Set(); } };
+function toggleFav(id) {
+  if (G.fav.has(id)) G.fav.delete(id); else G.fav.add(id);
+  try { localStorage.setItem(favKey(), JSON.stringify([...G.fav])); } catch { /* */ }
+  hap('light');
+  return G.fav.has(id);
+}
+
+/* ---------- Ulashish: mahsulot havolasi (/?p=ID) ---------- */
+async function shareProduct(p) {
+  const url = location.origin + '/?p=' + encodeURIComponent(p.id);
+  const text = `${p.name}${p.size ? ' (' + p.size + ')' : ''} — ${money(p.price)}${p.unit === 'metr' ? ' / m' : ''}`;
+  if (navigator.share && !G.tg) {
+    try { await navigator.share({ title: p.name, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const tg = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
+  if (G.tg && G.tg.openTelegramLink) G.tg.openTelegramLink(tg); else window.open(tg, '_blank', 'noopener');
+}
+
+/* ---------- Ish namunalari (rasm va videolar) ---------- */
+const ishThumb = (x) => (x.type === 'video'
+  ? `<video muted playsinline preload="metadata" src="${esc(asset(x.src))}#t=0.5"></video><span class="pl">${ic('play')}</span>`
+  : `<img loading="lazy" alt="" src="${esc(asset(x.src))}">`);
+function galleryHtml() {
+  const g = G.cfg.gallery || [];
+  if (!g.length) return '';
+  return `<div class="ishlar"><div class="ish-h">${ic('sparkles')} Ish namunalari</div><div class="ish-row">${g.map((x, i) => `<button class="ish" data-g="${i}" aria-label="${esc(x.title)}">${ishThumb(x)}<small>${esc(x.title)}</small></button>`).join('')}</div></div>`;
+}
+function openGallery(i) {
+  const g = G.cfg.gallery || [];
+  const s = openSheet('', { cls: 'wide' });
+  const draw = () => {
+    const x = g[i];
+    s.el.innerHTML = `${sheetTitle(esc(x.title))}<div class="gal-big">${x.type === 'video'
+      ? `<video controls autoplay playsinline src="${esc(asset(x.src))}"></video>`
+      : `<img alt="${esc(x.title)}" src="${esc(asset(x.src))}">`}</div>
+      <div class="ish-row gal-th">${g.map((y, j) => `<button class="ish ${j === i ? 'on' : ''}" data-j="${j}">${ishThumb(y)}</button>`).join('')}</div>`;
+  };
+  draw();
+  s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-j]'); if (b) { i = +b.dataset.j; draw(); } });
+}
+
 /* ---------- Sotuv (katalog) ---------- */
 const catLabel = (id) => ((G.cfg.cats.find((c) => c.id === id) || {}).label || '');
-const CAT_ICON = { new: 'sparkles', all: 'layout-grid', bevils: 'gem', jilka: 'link-2', matovka: 'ruler', aksesuar: 'package' };
+const CAT_ICON = { new: 'sparkles', all: 'layout-grid', fav: 'heart', bevils: 'gem', jilka: 'link-2', matovka: 'ruler', aksesuar: 'package' };
+const shopCats = () => { const c = G.cfg.cats.slice(); const i = c.findIndex((x) => x.id === 'all'); c.splice(i + 1, 0, { id: 'fav', label: 'Sevimlilar' }); return c; };
+const rateHtml = (r) => (r ? `<div class="crate">${starsHtml(r.avg)}<small>${fmtNum(r.avg)} · ${r.n}</small></div>` : '');
 
 function stockHtml(p) {
   if (p.stock <= 0) return `<div class="cstock none">${esc(p.name)} shu mahsulotdan afsuski qolmadi</div>`;
@@ -143,8 +193,8 @@ function stockHtml(p) {
 function cardHtml(p, i) {
   const out = p.stock <= 0, n = G.cart[p.id];
   return `<div class="card kutadi ${out ? 'out' : ''}" data-id="${esc(p.id)}">
-    <div class="timg ph">${p.isNew ? '<span class="badge-new">YANGI</span>' : ''}<img loading="lazy" decoding="async" alt="${esc(p.name)}" src="${esc(asset(p.img))}" onload="this.parentNode.classList.remove('ph')" onerror="this.parentNode.classList.remove('ph')"></div>
-    <div class="cbody"><div class="cname">${esc(p.name)}</div><div class="csize">${esc(p.size || catLabel(p.cat))}</div>${stockHtml(p)}
+    <div class="timg ph">${p.isNew ? '<span class="badge-new">YANGI</span>' : ''}<button class="fav ${G.fav.has(p.id) ? 'on' : ''}" aria-label="Sevimlilarga">${ic('heart')}</button><img loading="lazy" decoding="async" alt="${esc(p.name)}" src="${esc(asset(p.img))}" onload="this.parentNode.classList.remove('ph')" onerror="this.parentNode.classList.remove('ph')"></div>
+    <div class="cbody"><div class="cname">${esc(p.name)}</div><div class="csize">${esc(p.size || catLabel(p.cat))}</div>${rateHtml(p.rating)}${stockHtml(p)}
       <div class="cfoot"><div class="price">${fmtNum(p.price)}<small>$${p.unit === 'metr' ? ' / m' : ''}</small></div>
       <button class="add" ${out ? 'disabled' : ''} aria-label="Savatga qo'shish">${ic('plus')}${n ? `<span class="cnt">${fmtNum(n)}</span>` : ''}</button></div></div></div>`;
 }
@@ -152,7 +202,7 @@ function cardHtml(p, i) {
 function filterProducts() {
   const q = G.q.trim().toLowerCase(), qs = q.replace(/\s+/g, '');
   return G.products.filter((p) => {
-    if (G.cat === 'new' ? !p.isNew : G.cat !== 'all' && p.cat !== G.cat) return false;
+    if (G.cat === 'new' ? !p.isNew : G.cat === 'fav' ? !G.fav.has(p.id) : G.cat !== 'all' && p.cat !== G.cat) return false;
     if (!q) return true;
     const hay = `${p.name} ${p.size} ${catLabel(p.cat)}`.toLowerCase();
     return q.split(/\s+/).every((t) => hay.includes(t)) || hay.replace(/\s+/g, '').includes(qs);
@@ -161,14 +211,16 @@ function filterProducts() {
 
 function viewShop() {
   const v = $('#view');
-  v.innerHTML = `<div class="tools"><div class="search">${ic('search')}<input id="q" type="search" placeholder="Qidiruv: nomi yoki o'lchami…" value="${esc(G.q)}" autocomplete="off" enterkeyhint="search"><button class="clr" id="qclr" ${G.q ? '' : 'hidden'} aria-label="Tozalash">${ic('x')}</button></div>
-    <div class="chips" id="chips">${G.cfg.cats.map((c) => `<button class="chip ${G.cat === c.id ? 'on' : ''}" data-c="${c.id}">${ic(CAT_ICON[c.id])}${esc(c.label)}</button>`).join('')}</div></div>
+  v.innerHTML = `${galleryHtml()}<div class="tools"><div class="search">${ic('search')}<input id="q" type="search" placeholder="Qidiruv: nomi yoki o'lchami…" value="${esc(G.q)}" autocomplete="off" enterkeyhint="search"><button class="clr" id="qclr" ${G.q ? '' : 'hidden'} aria-label="Tozalash">${ic('x')}</button></div>
+    <div class="chips" id="chips">${shopCats().map((c) => `<button class="chip ${G.cat === c.id ? 'on' : ''}" data-c="${c.id}">${ic(CAT_ICON[c.id])}${esc(c.label)}</button>`).join('')}</div></div>
     <div class="count-line" id="cnt"></div><div class="grid" id="grid"></div>`;
   const grid = $('#grid');
   const draw = () => {
     const list = filterProducts();
     $('#cnt').textContent = list.length ? `${list.length} ta mahsulot` : '';
-    grid.innerHTML = list.length ? list.map(cardHtml).join('') : `<div class="empty" style="grid-column:1/-1">${ic('gem')}<h3>${G.cat === 'new' ? 'Hozircha yangilik yo\'q' : 'Hech narsa topilmadi'}</h3><p>${G.q ? 'Boshqa so\'z bilan qidirib ko\'ring' : "Bu bo'limga tez orada mahsulot qo'shiladi"}</p></div>`;
+    grid.innerHTML = list.length ? list.map(cardHtml).join('') : G.cat === 'fav' && !G.q
+      ? `<div class="empty" style="grid-column:1/-1">${ic('heart')}<h3>Sevimlilar bo'sh</h3><p>Yoqqan mahsulotdagi ♡ belgisini bosing — shu yerda saqlanadi</p></div>`
+      : `<div class="empty" style="grid-column:1/-1">${ic('gem')}<h3>${G.cat === 'new' ? 'Hozircha yangilik yo\'q' : 'Hech narsa topilmadi'}</h3><p>${G.q ? 'Boshqa so\'z bilan qidirib ko\'ring' : "Bu bo'limga tez orada mahsulot qo'shiladi"}</p></div>`;
     HARAKAT.kartalar(grid);
   };
   draw();
@@ -183,17 +235,23 @@ function viewShop() {
   grid.onclick = (e) => {
     const card = e.target.closest('.card'); if (!card) return;
     if (e.target.closest('.add')) { addToCart(card.dataset.id, e.target.closest('.add')); return; }
-    openProduct(card.dataset.id);
+    const fb = e.target.closest('.fav');
+    if (fb) { const on = toggleFav(card.dataset.id); fb.classList.toggle('on', on); if (G.cat === 'fav' && !on) draw(); return; }
+    openProduct(card.dataset.id, () => { if (G.cat === 'fav') draw(); else $$('.card .fav', grid).forEach((b) => b.classList.toggle('on', G.fav.has(b.closest('.card').dataset.id))); });
   };
+  const ish = $('.ishlar', v);
+  if (ish) ish.onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) openGallery(+b.dataset.g); };
 }
 
-function openProduct(id) {
+function openProduct(id, onClose) {
   const p = G.pmap[id]; if (!p) return;
-  const s = openSheet('', { cls: '' });
+  const s = openSheet('<div id="pz-main"></div><div id="pz-rev"></div>', { cls: '', onClose });
+  const main = $('#pz-main', s.el);
   const draw = () => {
     const n = G.cart[id] || 0, st = stepOf(p), out = p.stock <= 0;
-    s.el.innerHTML = `${sheetTitle('')}<div class="pz-img"><img alt="${esc(p.name)}" src="${esc(asset(p.img))}"></div>
-      <div class="pz-name">${esc(p.name)}</div>
+    main.innerHTML = `${sheetTitle('')}<div class="pz-img"><img alt="${esc(p.name)}" src="${esc(asset(p.img))}"></div>
+      <div class="pz-acts"><button class="pz-btn ${G.fav.has(id) ? 'on' : ''}" id="pzfav">${ic('heart')} ${G.fav.has(id) ? 'Sevimlida' : 'Sevimlilarga'}</button><button class="pz-btn" id="pzsh">${ic('share-2')} Ulashish</button></div>
+      <div class="pz-name">${esc(p.name)}</div>${p.rating ? `<div class="pz-rate">${starsHtml(p.rating.avg)}<span>${fmtNum(p.rating.avg)} · ${p.rating.n} ta baho</span></div>` : ''}
       <div class="pz-meta">${p.size ? `<span class="tagc">${ic('ruler')} ${esc(p.size)}</span>` : ''}<span class="tagc">${ic(CAT_ICON[p.cat] || 'gem')} ${esc(catLabel(p.cat))}</span>${p.unit === 'metr' ? '<span class="tagc">metr bilan</span>' : ''}${p.isNew ? '<span class="tagc gold">Yangi</span>' : ''}</div>
       <div class="pz-price"><div class="price">${fmtNum(p.price)}<small>$${p.unit === 'metr' ? ' / m' : ''}</small></div><span class="muted" style="font-size:12px">≈ ${uzs(p.price)}</span></div>
       ${stockHtml(p)}
@@ -202,7 +260,9 @@ function openProduct(id) {
           <button class="btn ghost block" style="margin-top:12px" id="gocart">${ic('shopping-cart')} Savatga o'tish</button>`
         : `<button class="btn block" id="addb">${ic('plus')} Savatga qo'shish</button>`}</div>`;
     const set = (q) => { setQty(id, q); draw(); refreshGridBadge(id); };
-    const $b = (x) => $(x, s.el);
+    const $b = (x) => $(x, main);
+    $b('#pzfav').onclick = () => { toggleFav(id); draw(); };
+    $b('#pzsh').onclick = () => shareProduct(p);
     if ($b('#addb')) $b('#addb').onclick = () => { addToCart(id, $b('#addb')); draw(); };
     if ($b('#m')) $b('#m').onclick = () => set(n - st);
     if ($b('#pl')) $b('#pl').onclick = () => set(n + st);
@@ -211,6 +271,34 @@ function openProduct(id) {
   };
   HARAKAT.oyna(s);
   draw();
+  loadReviews(p, $('#pz-rev', s.el));
+}
+
+/* ---------- Mijozlar fikri (faqat sotib olganlar baho qo'yadi) ---------- */
+async function loadReviews(p, box) {
+  let r;
+  try { r = await api(`/products/${encodeURIComponent(p.id)}/reviews`); } catch { return; }
+  const mine = r.reviews.find((x) => x.mine);
+  let stars = mine ? mine.stars : 0;
+  box.innerHTML = `<div class="sect">Mijozlar fikri ${r.reviews.length ? `<small class="muted">(${r.reviews.length})</small>` : ''}</div>
+    ${r.canReview ? `<div class="rv-form"><div class="rv-pick" id="rvp">${[1, 2, 3, 4, 5].map((i) => `<button data-s="${i}" class="${i <= stars ? 'on' : ''}" aria-label="${i} yulduz">★</button>`).join('')}</div>
+      <textarea class="plain" id="rvt" rows="2" maxlength="500" placeholder="Fikringizni yozing (ixtiyoriy)…">${esc(mine ? mine.text : '')}</textarea>
+      <button class="btn sm block" id="rvs">${ic('send')} ${mine ? 'Bahoni yangilash' : 'Baho qoldirish'}</button></div>` : ''}
+    ${r.reviews.length ? r.reviews.map((x) => `<div class="rv"><div class="rv-h"><b>${esc(x.name)}</b>${starsHtml(x.stars)}<span class="sp"></span><small class="dim">${fmtD(x.at)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}</div>`).join('')
+      : `<p class="muted" style="font-size:12.5px;margin:0">${r.canReview ? 'Birinchi bo\'lib baho qoldiring!' : "Hali baho yo'q. Baho faqat shu mahsulotni sotib olgan mijozlar qo'ya oladi."}</p>`}`;
+  const pick = $('#rvp', box);
+  if (!pick) return;
+  pick.onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; stars = +b.dataset.s; $$('button', pick).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); hap('light'); };
+  $('#rvs', box).onclick = async () => {
+    if (!stars) return toast('Yulduzcha tanlang', 'err');
+    const btn = $('#rvs', box); btn.classList.add('spin'); btn.disabled = true;
+    try {
+      await api(`/products/${encodeURIComponent(p.id)}/reviews`, { method: 'POST', body: { stars, text: $('#rvt', box).value } });
+      toast('Rahmat! Bahoingiz saqlandi', 'ok');
+      G.loadProducts().then(() => { Object.assign(p, G.pmap[p.id] || {}); }).catch(() => {});
+      loadReviews(p, box);
+    } catch (err) { toast(err.message, 'err'); btn.classList.remove('spin'); btn.disabled = false; }
+  };
 }
 function refreshGridBadge(id) {
   const b = $(`.card[data-id="${CSS.escape(id)}"] .add`); if (!b) return;
@@ -229,7 +317,8 @@ function viewCart() {
     return;
   }
   v.innerHTML = `<div class="page"><div class="page-title">Savat <small>${items.length} ta mahsulot</small><span class="sp"></span><button class="link" id="clr">Tozalash</button></div>
-    <div id="rows"></div><div id="calc"></div></div>
+    <div id="rows"></div><div id="calc"></div>
+    <div class="promo"><div class="inp np">${ic('badge-percent')}<input id="pcode" placeholder="Promo-kod" autocapitalize="characters" maxlength="30" value="${esc(G.promo ? G.promo.code : '')}"></div><button class="btn ghost sm" id="pcb">${G.promo ? 'Olib tashlash' : "Qo'llash"}</button></div><div id="pcinfo"></div></div>
     <div class="cbar"><div class="cbox"><textarea id="note" rows="1" maxlength="500" placeholder="Izoh: o'z fikringiz yoki so'zingizni qoldiring…">${esc(G.comment)}</textarea>
       <div class="tot"><span>Jami</span><div><b id="tot"></b><small id="tot2"></small></div></div>
       <div class="two"><button class="btn ghost" id="bdebt">${ic('wallet')} Qarzga</button><button class="btn" id="bpay">${ic('credit-card')} To'lash</button></div></div></div>`;
@@ -246,7 +335,18 @@ function viewCart() {
   const drawCalc = () => {
     const it = cartItems(), t = cartTotal();
     $('#calc').innerHTML = excelTable(it.map((x) => ({ name: x.p.name, size: x.p.size, price: x.p.price, qty: x.qty, unit: x.p.unit, sum: x.sum })), t);
-    $('#tot').textContent = money(t); $('#tot2').textContent = '≈ ' + uzs(t);
+    const pay = cartPay();
+    $('#pcinfo').innerHTML = G.promo ? `<div class="kvs" style="margin-top:8px"><div><span>Promo-kod ${esc(G.promo.code)} (−${G.promo.percent}%)</span><b class="ok">−${money(promoCut())}</b></div><div><span>To'lanadi</span><b class="gold">${money(pay)}</b></div></div>` : '';
+    $('#tot').textContent = money(pay); $('#tot2').textContent = '≈ ' + uzs(pay);
+  };
+  $('#pcb').onclick = async () => {
+    if (G.promo) { G.promo = null; $('#pcode').value = ''; $('#pcb').textContent = "Qo'llash"; drawCalc(); return; }
+    const code = $('#pcode').value.trim();
+    if (!code) return toast('Promo-kodni kiriting', 'err');
+    const b = $('#pcb'); b.classList.add('spin'); b.disabled = true;
+    try { G.promo = await api('/promo/check', { method: 'POST', body: { code } }); toast(`Chegirma ${G.promo.percent}% qo'llandi`, 'ok'); b.textContent = 'Olib tashlash'; drawCalc(); }
+    catch (e) { toast(e.message, 'err'); }
+    b.classList.remove('spin'); b.disabled = false;
   };
   drawRows(); drawCalc();
   rows.onclick = (e) => {
@@ -272,7 +372,7 @@ async function startCheckout(kind) {
   try { await G.loadProducts(); } catch (e) { return toast(e.message, 'err'); }
   const items = cartItems();
   if (!items.length) return viewCart();
-  const total = cartTotal();
+  const total = cartPay();
   if (kind === 'full') return openPay({
     title: "To'lash", amount: total,
     onSubmit: (d) => submitOrder('full', d)
@@ -303,8 +403,8 @@ async function startCheckout(kind) {
 
 async function submitOrder(kind, d) {
   const items = cartItems().map((x) => ({ id: x.p.id, qty: x.qty }));
-  const r = await api('/orders', { method: 'POST', body: { items, kind, comment: G.comment, method: d.method, receipt: d.receipt, consent: kind === 'debt' } });
-  G.cart = {}; G.comment = ''; saveCart();
+  const r = await api('/orders', { method: 'POST', body: { items, kind, comment: G.comment, method: d.method, receipt: d.receipt, consent: kind === 'debt', promo: G.promo ? G.promo.code : undefined } });
+  G.cart = {}; G.comment = ''; G.promo = null; saveCart();
   G.loadProducts().catch(() => {});
   doneSheet(`Buyurtma №${r.order.no} yuborildi`, kind === 'debt'
     ? "Boshlang'ich to'lov cheki tekshirilmoqda. Tasdiqlangach buyurtma qabul qilinadi va qarz «Qarzdorlik» bo'limida ko'rinadi."

@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const COLS = ['users', 'products', 'orders', 'months', 'settings'];
+const COLS = ['users', 'products', 'orders', 'months', 'settings', 'reviews', 'promos'];
 const FILE_ID = /^[a-f0-9-]{36}$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const friendly = (msg) => Object.assign(new Error(msg), { friendly: true });

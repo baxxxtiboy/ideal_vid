@@ -33,7 +33,41 @@ const CATS = [
 ];
 const DEFAULT_CONSENT =
   "Ha, roziman: agar 1–2 hafta ichida qarzimni qaytara olmasam, Tashenov Islomboy Sabirbayevich 102 ga telefon qilishiga roziman.";
-const DEFAULT_STOCK = 50;
+const DEFAULT_STOCK = 500;
+const LOW_STOCK = 10;     // shundan kam qolsa adminga botdan xabar boradi (sozlamada o'zgartiriladi)
+
+/** "Ish namunalari": public/img/ishlar papkasidagi rasm va videolar (fayl nomi = sarlavha) */
+const GALLERY_TITLES = {
+  'video-1': 'Ishimizdan lavha', 'video-2': 'Ishimizdan lavha', 'eshik-vitraj': 'Eshikka vitraj',
+  'kristall-plyonka': 'Kristall plyonka', 'riflyonka-shaffof': 'Riflyonka (shaffof)', 'riflyonka-gold': 'Riflyonka (gold)',
+  'riflyonka-kumush': 'Riflyonka (kumush)', 'plyonka-kulrang': 'Naqshli plyonka'
+};
+function readGallery() {
+  try {
+    const dir = path.join(__dirname, '..', 'public', 'img', 'ishlar');
+    const isVid = (f) => /\.(mp4|webm)$/i.test(f);
+    return fs.readdirSync(dir).filter((f) => /\.(webp|jpe?g|png|mp4|webm)$/i.test(f))
+      .sort((a, b) => (isVid(b) - isVid(a)) || a.localeCompare(b))
+      .map((f) => { const base = f.replace(/\.[^.]+$/, ''); return { type: isVid(f) ? 'video' : 'image', src: '/img/ishlar/' + f, title: GALLERY_TITLES[base] || base.replace(/[-_]/g, ' ') }; });
+  } catch { return []; }
+}
+const GALLERY = readGallery();
+
+/** Yangi katalog (2026-12): Gold va Xamilion bevilslar, matovka/mat blesk; hamma tovar 500 ta (dona yoki metr) */
+const KATALOG_V2 = 'katalog-2026-12';
+const NEW_PRODUCTS = [   // [id, nomi, o'lchami, narx $, birlik, bo'lim, rasm]
+  ['gold-db-243', 'Gold Db-243', '334 × 806 mm', 23, 'dona', 'bevils'], ['gold-db-67', 'Gold Db-67', '252 × 551 mm', 17, 'dona', 'bevils'],
+  ['gold-rb-1008', 'Gold Rb-1008', '300 × 778 mm', 18, 'dona', 'bevils'], ['gold-db-166', 'Gold Db-166', '112 × 645 mm', 10, 'dona', 'bevils'],
+  ['gold-db-305', 'Gold Db-305', '43 × 394 mm', 5, 'dona', 'bevils'], ['gold-db-76', 'Gold Db-76', '264 × 154 mm', 5, 'dona', 'bevils'],
+  ['gold-db-229', 'Gold Db-229', '80 × 80 mm', 2.5, 'dona', 'bevils'],
+  ['xam-db-243', 'Xamilion Db-243', '334 × 806 mm', 29, 'dona', 'bevils'], ['xam-db-67', 'Xamilion Db-67', '252 × 551 mm', 19, 'dona', 'bevils'],
+  ['xam-db-229', 'Xamilion Db-229', '80 × 80 mm', 1.8, 'dona', 'bevils'],
+  ['matovka-oddiy-rulon', 'Matovka oddiy — rulon', '122 sm × 50 m', 100, 'dona', 'matovka', 'matovka-prostoy.webp'],
+  ['mat-blesk-122-rulon', 'Mat blesk 122 sm — rulon', '122 sm × 50 m', 120, 'dona', 'matovka', 'mat-blesk.webp'],
+  ['mat-blesk-61-rulon', 'Mat blesk 61 sm — rulon', '61 sm × 50 m', 60, 'dona', 'matovka', 'mat-blesk.webp'],
+  ['mat-blesk-122-metr', 'Mat blesk 122 sm — metrlab', 'eni 122 sm', 2.4, 'metr', 'matovka', 'mat-blesk.webp'],
+  ['mat-blesk-61-metr', 'Mat blesk 61 sm — metrlab', 'eni 61 sm', 1.2, 'metr', 'matovka', 'mat-blesk.webp']
+];
 
 const store = new Store();
 let ready = false;      // baza ulandi va ma'lumotlar yuklandi
@@ -80,9 +114,30 @@ const userOut = (u) => ({
   id: u.id, username: u.username, name: u.name, phone: u.phone, region: u.region, address: u.address || '',
   role: u.role, avatar: fileUrl(u.avatar), createdAt: u.createdAt
 });
-const productOut = (p) => ({
-  id: p.id, name: p.name, size: p.size, price: p.price, stock: p.stock, unit: p.unit, cat: p.cat, isNew: !!p.isNew, img: p.img
+const productOut = (p, R) => ({
+  id: p.id, name: p.name, size: p.size, price: p.price, stock: p.stock, unit: p.unit, cat: p.cat, isNew: !!p.isNew, img: p.img,
+  rating: (R && R[p.id]) || null
 });
+/** Har bir mahsulot uchun o'rtacha baho: { pid: { avg, n } } */
+function ratings() {
+  const acc = {};
+  for (const r of store.list('reviews')) { const a = acc[r.pid] || (acc[r.pid] = { s: 0, n: 0 }); a.s += r.stars; a.n++; }
+  return Object.fromEntries(Object.entries(acc).map(([k, a]) => [k, { avg: Math.round((a.s / a.n) * 10) / 10, n: a.n }]));
+}
+/** Mijoz shu mahsulotni sotib olganmi (qabul qilingan yoki topshirilgan buyurtmada) */
+const hasBought = (uid, pid) => store.list('orders').some((o) => o.userId === uid && (o.status === 'accepted' || o.status === 'delivered') && o.items.some((i) => i.pid === pid));
+
+/** Promo-kodni tekshiradi; yaroqli bo'lsa promo hujjatini qaytaradi */
+function checkPromo(code, u) {
+  const c = str(code, 30).toUpperCase();
+  if (!c) return null;
+  const p = store.get('promos', c);
+  if (!p || !p.active) throw bad('Bunday promo-kod yo\'q yoki o\'chirilgan');
+  if (p.until && p.until < now()) throw bad('Promo-kod muddati tugagan');
+  if (p.maxUses && (p.used || 0) >= p.maxUses) throw bad('Promo-kod limiti tugagan');
+  if (p.firstOnly && store.list('orders').some((o) => o.userId === u.id && o.status !== 'rejected')) throw bad('Bu promo-kod faqat birinchi buyurtma uchun');
+  return p;
+}
 const paidOf = (o) => U.r2(o.payments.filter((p) => p.status === 'confirmed').reduce((s, p) => s + p.amount, 0));
 const owedOf = (o) => (o.kind === 'debt' && (o.status === 'accepted' || o.status === 'delivered') ? Math.max(0, U.r2(o.total - paidOf(o))) : 0);
 const isActiveDebt = (o) => o.kind === 'debt' && (o.status === 'pending' || owedOf(o) > 0.004);
@@ -92,6 +147,7 @@ function orderOut(o, admin = false) {
   const out = {
     id: o.id, no: o.no, createdAt: o.createdAt, acceptedAt: o.acceptedAt || null, status: o.status, kind: o.kind,
     total: o.total, paid: paidOf(o), owed: owedOf(o), comment: o.comment || '', items: o.items,
+    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, deliveredAt: o.deliveredAt || null,
     debt: o.debt || null,
     payments: o.payments.map((p) => ({
       id: p.id, amount: p.amount, method: p.method, purpose: p.purpose, status: p.status, at: p.at,
@@ -182,7 +238,11 @@ async function decidePayment(orderId, payId, action) {
     }
   } else if (action === 'reject') {
     p.status = 'rejected';
-    if (first && o.status === 'pending') { o.status = 'rejected'; await restoreStock(o); }
+    if (first && o.status === 'pending') {
+      o.status = 'rejected'; await restoreStock(o);
+      const pr = o.discount && store.get('promos', o.discount.code);
+      if (pr && pr.used > 0) { pr.used--; await store.put('promos', pr); }
+    }
     msg = first
       ? `❌ <b>Buyurtma №${o.no} bekor qilindi.</b>\nTo'lov cheki tasdiqlanmadi. Savol bo'lsa: ${S.contact.phone}`
       : `❌ №${o.no} bo'yicha to'lov cheki tasdiqlanmadi. Qayta yuboring yoki aloqaga chiqing: ${S.contact.phone}`;
@@ -263,7 +323,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     botName: S.botName, regions: U.REGIONS, addressRequired: U.ADDRESS_REQUIRED, cats: CATS,
     debt: S.debt, contact: S.contact, usdRate: S.usdRate,
-    methods: Object.entries(METHODS).map(([id, label]) => ({ id, label })), hasBot: bot.enabled
+    methods: Object.entries(METHODS).map(([id, label]) => ({ id, label })), hasBot: bot.enabled, gallery: GALLERY
   });
 });
 
@@ -349,7 +409,36 @@ app.post('/api/me/avatar', auth(), wrap(async (req, res) => {
 }));
 
 app.get('/api/products', auth(), (req, res) => {
-  res.json({ products: store.list('products').filter((p) => p.active).sort((a, b) => a.sort - b.sort).map(productOut) });
+  const R = ratings();
+  res.json({ products: store.list('products').filter((p) => p.active).sort((a, b) => a.sort - b.sort).map((p) => productOut(p, R)) });
+});
+
+/* ---- mijozlar fikri (baho + izoh) */
+const reviewOut = (r, me) => ({ id: r.id, name: r.name, stars: r.stars, text: r.text, at: r.at, mine: !!me && r.uid === me });
+app.get('/api/products/:id/reviews', auth(), (req, res) => {
+  const list = store.list('reviews').filter((r) => r.pid === req.params.id).sort((a, b) => b.at - a.at);
+  res.json({ reviews: list.slice(0, 60).map((r) => reviewOut(r, req.user.id)), canReview: req.user.role !== 'admin' && hasBought(req.user.id, req.params.id) });
+});
+app.post('/api/products/:id/reviews', auth(), wrap(async (req, res) => {
+  limit(req, 'review', 20);
+  const p = store.get('products', req.params.id), b = req.body || {};
+  if (!p) throw bad('Mahsulot topilmadi', 404);
+  if (!hasBought(req.user.id, p.id)) throw bad("Baho faqat shu mahsulotni sotib olgan mijozlar qo'ya oladi");
+  const stars = Math.round(Number(b.stars));
+  if (!(stars >= 1 && stars <= 5)) throw bad('1 dan 5 gacha yulduz tanlang');
+  const r = { id: p.id + ':' + req.user.id, pid: p.id, uid: req.user.id, name: req.user.name, stars, text: str(b.text, 500), at: now() };
+  await store.put('reviews', r);
+  res.json({ review: reviewOut(r, req.user.id) });
+}));
+
+/* ---- promo-kod */
+app.post('/api/promo/check', auth(), (req, res, next) => {
+  try {
+    limit(req, 'promo', 30);
+    const p = checkPromo(req.body && req.body.code, req.user);
+    if (!p) throw bad('Promo-kodni kiriting');
+    res.json({ code: p.id, percent: p.percent });
+  } catch (e) { next(e); }
 });
 
 app.get('/api/pay-info', auth(), (req, res) => res.json({ pay: S.pay, usdRate: S.usdRate }));
@@ -401,6 +490,15 @@ app.post('/api/orders', auth(), wrap(async (req, res) => {
     items.push({ pid: p.id, name: p.name, size: p.size || '', unit: p.unit, price: p.price, cost: p.cost || 0, qty, sum });
   }
   if (kind === 'debt' && activeDebts(u.id).length >= S.debt.max) throw bad(`Sizda allaqachon ${S.debt.max} ta qarz bor.`);
+  const promo = checkPromo(b.promo, u);
+  const subtotal = total;
+  let discount = null;
+  if (promo) {
+    const amt = U.r2((subtotal * promo.percent) / 100);
+    discount = { code: promo.id, percent: promo.percent, amount: amt };
+    total = U.r2(subtotal - amt);
+    promo.used = (promo.used || 0) + 1;
+  }
   const amount = kind === 'debt' ? Math.max(0.01, U.r2((total * S.debt.percent) / 100)) : total;
   for (const it of items) { const p = store.get('products', it.pid); p.stock = U.r2(p.stock - it.qty); }
   S.seq = (S.seq || 1000) + 1;
@@ -411,18 +509,26 @@ app.post('/api/orders', auth(), wrap(async (req, res) => {
   const order = {
     id: String(S.seq), no: S.seq, userId: u.id,
     userSnap: { name: u.name, username: u.username, phone: u.phone, region: u.region, address: u.address || '' },
-    items, total, comment: str(b.comment, 500), kind, status: 'pending', createdAt: now(), acceptedAt: null,
+    items, subtotal, discount, total, comment: str(b.comment, 500), kind, status: 'pending', createdAt: now(), acceptedAt: null,
     payments: [pay],
     debt: kind === 'debt' ? { percent: S.debt.percent, days: S.debt.days, dueAt: null, consentAt: now(), consentText: S.debt.text || DEFAULT_CONSENT } : null
   };
   if (kind === 'debt') u.consent = { at: now(), text: order.debt.consentText, count: ((u.consent && u.consent.count) || 0) + 1 };
   // ----
   for (const it of items) await store.put('products', store.get('products', it.pid));
+  if (promo) await store.put('promos', promo);
   await store.put('settings', S);
   await store.put('users', u);
   await store.put('orders', order);
   res.json({ order: orderOut(order) });
   notifyPayment(order, pay, `🆕 <b>Yangi buyurtma №${order.no}</b>`).catch((e) => console.error('notify:', e.message));
+  // Omborda kam qolgan tovarlar haqida adminga ogohlantirish (chegaradan endi o'tganlari)
+  const th = S.lowStock || LOW_STOCK;
+  const low = items.map((it) => ({ it, p: store.get('products', it.pid) })).filter(({ it, p }) => p.stock <= th && p.stock + it.qty > th);
+  if (low.length) {
+    bot.notifyAdmin(`📉 <b>Omborda kam qoldi</b>\n` + low.map(({ p }) => `• ${bot.esc(p.name)} — ${p.stock} ${unitLabel(p.unit)}`).join('\n'))
+      .catch((e) => console.error('low:', e.message));
+  }
 }));
 
 app.post('/api/orders/:id/pay', auth(), wrap(async (req, res) => {
@@ -500,6 +606,76 @@ admin.post('/orders/:id/delivered', wrap(async (req, res) => {
   const u = store.get('users', o.userId);
   if (u && u.tgId) bot.notifyUser(u.tgId, `📦 <b>Buyurtma №${o.no} topshirildi.</b> Rahmat!`);
   res.json({ order: orderOut(o, true) });
+}));
+
+admin.post('/orders/:id/preparing', wrap(async (req, res) => {
+  const o = store.get('orders', req.params.id);
+  if (!o) throw bad('Buyurtma topilmadi', 404);
+  if (o.status !== 'accepted' || o.prepAt) throw bad("Faqat qabul qilingan buyurtmani 'tayyorlanmoqda' deb belgilash mumkin");
+  o.prepAt = now();
+  await store.put('orders', o);
+  const u = store.get('users', o.userId);
+  if (u && u.tgId) bot.notifyUser(u.tgId, `🛠 <b>Buyurtma №${o.no} tayyorlanmoqda.</b>\nTayyor bo'lgach topshiramiz va xabar beramiz.`);
+  res.json({ order: orderOut(o, true) });
+}));
+
+/* ---- statistika: kunlik savdo, eng ko'p sotilganlar, kam qolgan tovarlar */
+admin.get('/stats', (req, res) => {
+  const days = Math.min(90, Math.max(7, Number(req.query.days) || 30));
+  const ok = store.list('orders').filter((o) => o.status !== 'rejected');
+  const t = now(), from = t - days * DAY;
+  const daily = [];
+  for (let i = days - 1; i >= 0; i--) daily.push({ day: U.dayKey(t - i * DAY), orders: 0, sum: 0 });
+  const dmap = Object.fromEntries(daily.map((d) => [d.day, d]));
+  const top = {};
+  let sum = 0, cnt = 0;
+  for (const o of ok) {
+    if (o.createdAt < from) continue;
+    const d = dmap[U.dayKey(o.createdAt)];
+    if (d) { d.orders++; d.sum = U.r2(d.sum + o.total); }
+    cnt++; sum += o.total;
+    for (const i of o.items) {
+      const x = top[i.pid] || (top[i.pid] = { pid: i.pid, name: i.name, unit: i.unit, qty: 0, sum: 0 });
+      x.qty = U.r2(x.qty + i.qty); x.sum = U.r2(x.sum + i.sum);
+    }
+  }
+  const th = S.lowStock || LOW_STOCK;
+  const R = ratings();
+  res.json({
+    days, daily, orders: cnt, sum: U.r2(sum), avg: cnt ? U.r2(sum / cnt) : 0,
+    top: Object.values(top).sort((a, b) => b.sum - a.sum).slice(0, 10),
+    low: store.list('products').filter((p) => p.active && p.stock <= th).sort((a, b) => a.stock - b.stock).slice(0, 30).map((p) => productOut(p)),
+    lowStock: th,
+    debtors: store.list('orders').filter((o) => owedOf(o) > 0.004).sort((a, b) => owedOf(b) - owedOf(a)).slice(0, 10)
+      .map((o) => ({ id: o.id, no: o.no, name: o.userSnap.name, phone: o.userSnap.phone, owed: owedOf(o), dueAt: o.debt && o.debt.dueAt })),
+    reviews: store.list('reviews').sort((a, b) => b.at - a.at).slice(0, 30).map((r) => ({ ...reviewOut(r), product: (store.get('products', r.pid) || {}).name || r.pid, rating: R[r.pid] || null }))
+  });
+});
+admin.delete('/reviews/:id', wrap(async (req, res) => {
+  if (!store.get('reviews', req.params.id)) throw bad('Topilmadi', 404);
+  await store.del('reviews', req.params.id);
+  res.json({ ok: true });
+}));
+
+/* ---- promo-kodlar */
+const promoOut = (p) => ({ code: p.id, percent: p.percent, maxUses: p.maxUses || 0, used: p.used || 0, firstOnly: !!p.firstOnly, active: !!p.active, until: p.until || null, createdAt: p.createdAt });
+admin.get('/promos', (req, res) => res.json({ promos: store.list('promos').sort((a, b) => b.createdAt - a.createdAt).map(promoOut) }));
+admin.post('/promos', wrap(async (req, res) => {
+  const b = req.body || {};
+  const code = str(b.code, 30).toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) throw bad("Kod 3–30 ta belgi: lotin harf, raqam, - yoki _");
+  const old = store.get('promos', code);
+  const percent = Math.round(Number(b.percent));
+  if (!(percent >= 1 && percent <= 90)) throw bad('Chegirma 1% dan 90% gacha bo\'lsin');
+  const maxUses = Math.max(0, Math.round(Number(b.maxUses) || 0));
+  const until = b.until && /^\d{4}-\d\d-\d\d$/.test(b.until) ? dayRange(b.until)[1] : null;
+  const p = { id: code, percent, maxUses, used: old ? old.used || 0 : 0, firstOnly: !!b.firstOnly, active: b.active !== false, until, createdAt: old ? old.createdAt : now() };
+  await store.put('promos', p);
+  res.json({ promo: promoOut(p) });
+}));
+admin.delete('/promos/:code', wrap(async (req, res) => {
+  await store.del('promos', String(req.params.code).toUpperCase());
+  res.json({ ok: true });
 }));
 
 admin.post('/orders/:id/cash', wrap(async (req, res) => {
@@ -627,13 +803,14 @@ admin.delete('/months/:id', wrap(async (req, res) => {
 }));
 
 const settingsOut = () => ({
-  botName: S.botName, usdRate: S.usdRate, pay: S.pay, contact: S.contact, debt: S.debt,
+  botName: S.botName, usdRate: S.usdRate, pay: S.pay, contact: S.contact, debt: S.debt, lowStock: S.lowStock || LOW_STOCK,
   telegramLinked: !!(S.adminChat || process.env.ADMIN_CHAT_ID), hasBot: bot.enabled
 });
 admin.get('/settings', (req, res) => res.json(settingsOut()));
 admin.put('/settings', wrap(async (req, res) => {
   const b = req.body || {};
   if (b.usdRate !== undefined) { const v = Number(b.usdRate); if (!(v > 0)) throw bad("Dollar kursi noto'g'ri"); S.usdRate = v; }
+  if (b.lowStock !== undefined) { const v = Math.round(Number(b.lowStock)); if (!(v >= 0 && v <= 100000)) throw bad("Ogohlantirish chegarasi noto'g'ri"); S.lowStock = v; }
   if (b.pay) for (const k of Object.keys(METHODS)) if (b.pay[k]) S.pay[k] = { card: str(b.pay[k].card, 40), holder: str(b.pay[k].holder, 60), link: str(b.pay[k].link, 300) };
   if (b.contact) S.contact = {
     phone: str(b.contact.phone, 30), whatsapp: str(b.contact.whatsapp, 20).replace(/\D/g, ''),
@@ -659,7 +836,7 @@ admin.post('/link-code', wrap(async (req, res) => {
 const PUB = path.join(__dirname, '..', 'public');
 app.use(express.static(PUB, {
   setHeaders: (res, p) => {
-    if (/\.(webp|woff2|png|jpg|svg)$/i.test(p)) res.set('Cache-Control', 'public, max-age=604800');
+    if (/\.(webp|woff2|png|jpg|svg|mp4|webm)$/i.test(p)) res.set('Cache-Control', 'public, max-age=604800');
     else res.set('Cache-Control', 'no-cache');
   }
 }));
@@ -720,6 +897,30 @@ async function seed() {
       img: '/img/products/' + s.image, page: s.page, sort: i++, createdAt: now()
     })));
     console.log(`Katalog yuklandi: ${list.length} ta mahsulot`);
+  }
+
+  // Bir martalik yangilanish: yangi katalog. Eski asbob-uskunalar (katalogning 13–15-sahifalari) yashiriladi —
+  // o'chirilmaydi, admin «Tovarlar» bo'limida qayta yoqishi mumkin. Hamma tovar qoldig'i 500 (dona yoki metr).
+  if (S.katalog !== KATALOG_V2) {
+    const all = store.list('products');
+    const minSort = all.reduce((m, p) => Math.min(m, p.sort || 0), 0);
+    const changed = [];
+    for (const p of all) {
+      if (p.page >= 13) p.active = false;
+      p.stock = 500;
+      changed.push(p);
+    }
+    NEW_PRODUCTS.forEach(([id, name, size, price, unit, cat, img], i) => {
+      const old = store.get('products', id);
+      changed.push({
+        ...(old || {}), id, name, size, price, unit, cat, cost: (old && old.cost) || 0, stock: 500, isNew: true, active: true,
+        img: '/img/products/' + (img || id + '.webp'), sort: minSort - NEW_PRODUCTS.length + i, createdAt: (old && old.createdAt) || now()
+      });
+    });
+    await store.putMany('products', changed);
+    S.katalog = KATALOG_V2;
+    await store.put('settings', S);
+    console.log(`Katalog yangilandi (${KATALOG_V2}): ${NEW_PRODUCTS.length} ta yangi tovar, hamma qoldiq 500`);
   }
 }
 

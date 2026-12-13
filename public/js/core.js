@@ -152,7 +152,15 @@ const initial = (n) => esc((n || '?').trim().charAt(0).toUpperCase());
 const STATUS = {
   pending: ['wt', 'Tekshirilmoqda'], accepted: ['ok', 'Qabul qilindi'], delivered: ['ok', 'Topshirildi'], rejected: ['er', 'Rad etildi']
 };
-const stChip = (o) => { const s = STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
+const stChip = (o) => { const s = o.status === 'accepted' && o.prepAt ? ['gd', 'Tayyorlanmoqda'] : STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
+/** Yulduzcha baho: 4.5 -> ★★★★★ (yaxlitlanadi) */
+const starsHtml = (v, cls = '') => `<span class="stars ${cls}" aria-label="${fmtNum(v)} / 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= Math.round(v) ? 'on' : ''}">★</i>`).join('')}</span>`;
+/** Buyurtma bosqichlari: yuborildi → qabul qilindi → tayyorlanmoqda → topshirildi */
+function stagesHtml(o) {
+  if (o.status === 'rejected') return '';
+  const st = [['Yuborildi', o.createdAt], ['Qabul qilindi', o.acceptedAt], ['Tayyorlanmoqda', o.prepAt], ['Topshirildi', o.deliveredAt || (o.status === 'delivered' ? 1 : 0)]];
+  return `<div class="stages">${st.map(([l, t]) => `<div class="stg ${t ? 'on' : ''}"><i></i><b>${l}</b><small>${t > 1 ? fmtDT(t) : ''}</small></div>`).join('')}</div>`;
+}
 const kindChip = (o) => {
   if (o.kind === 'debt') return `<span class="st-chip gd">${ic('wallet')} Qarzga</span>`;
   return `<span class="st-chip ok">${ic('circle-check')} To'liq to'langan</span>`;

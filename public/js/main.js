@@ -17,8 +17,15 @@ G.enter = async () => {
   if (G.me.role === 'admin') { G.atab = 'today'; return renderAdmin(); }
   await G.loadProducts();
   G.loadCart();
+  G.loadFav();
   G.tab = 'shop';
   renderClient();
+  // Ulashilgan havola: /?p=ID — kirgandan keyin shu mahsulot ochiladi
+  const pid = new URLSearchParams(location.search).get('p');
+  if (pid) {
+    try { history.replaceState(null, '', location.pathname); } catch { /* */ }
+    if (G.pmap[pid]) setTimeout(() => openProduct(pid), 350); else toast('Bu mahsulot hozir katalogda yo\'q', 'info');
+  }
 };
 
 function tabbarHtml(tabs, cur, wide) {

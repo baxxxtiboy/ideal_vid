@@ -1,6 +1,6 @@
 'use strict';
 /* ===== Admin panel ===== */
-const AT = [['today', 'Bugun', 'inbox'], ['history', 'Tarix', 'history'], ['products', 'Tovarlar', 'package'], ['users', 'Mijozlar', 'users'], ['settings', 'Sozlama', 'settings']];
+const AT = [['today', 'Bugun', 'inbox'], ['history', 'Tarix', 'history'], ['stats', 'Statistika', 'bar-chart-3'], ['products', 'Tovarlar', 'package'], ['users', 'Mijozlar', 'users'], ['settings', 'Sozlama', 'settings']];
 const skeleton = (n = 3) => `<div class="page">${'<div class="skel"></div>'.repeat(n)}</div>`;
 const errView = (e, retry) => { $('#view').innerHTML = `<div class="page"><div class="empty">${ic('circle-alert')}<h3>Yuklanmadi</h3><p>${esc(e.message)}</p><button class="btn" id="rt">Qayta urinish</button></div></div>`; $('#rt').onclick = retry; };
 const chekThumb = (o) => { const p = o.payments.find((x) => x.chek); return p ? `<img class="chek-s" data-lb="${esc(asset(p.chek))}" src="${esc(asset(p.chek))}" alt="chek" style="width:34px;height:34px;border-radius:8px;object-fit:cover;border:1px solid var(--line2)">` : ''; };
@@ -28,15 +28,17 @@ function openAdminOrder(o, reload) {
   const st = { pending: ['wt', 'Tekshiruvda'], confirmed: ['ok', 'Tasdiqlandi'], rejected: ['er', 'Rad etildi'] };
   const s = openSheet(`${sheetTitle(`Buyurtma №${o.no}`)}
     <div class="row wrap" style="margin-bottom:12px">${stChip(o)}${kindChip(o)}<span class="dim" style="font-size:11.5px">${fmtDT(o.createdAt)}</span></div>
+    ${stagesHtml(o)}
     <div class="kvs"><div><span>Mijoz</span><b>${esc(u.name)} (@${esc(u.username)})</b></div><div><span>Telefon</span><b><a class="gold" href="tel:${esc(u.phone)}">${esc(phoneShow(u.phone))}</a></b></div><div><span>Viloyat</span><b>${esc(u.region)}</b></div>${u.address ? `<div><span>Manzil</span><b>${esc(u.address)}</b></div>` : ''}${o.comment ? `<div><span>Izoh</span><b>${esc(o.comment)}</b></div>` : ''}</div>
-    ${excelTable(o.items.map((i) => ({ name: i.name, size: i.size, price: i.price, qty: i.qty, unit: i.unit, sum: i.sum })), o.total)}
+    ${excelTable(o.items.map((i) => ({ name: i.name, size: i.size, price: i.price, qty: i.qty, unit: i.unit, sum: i.sum })), o.subtotal || o.total)}
+    ${o.discount ? `<div class="kvs" style="margin-top:12px"><div><span>Promo-kod ${esc(o.discount.code)} (−${o.discount.percent}%)</span><b class="ok">−${money(o.discount.amount)}</b></div><div><span>Jami to'lov</span><b class="gold">${money(o.total)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div>${o.debt && o.debt.dueAt ? `<div><span>Muddat</span><b>${fmtD(o.debt.dueAt)}</b></div>` : ''}<div><span>Qarz shartiga rozilik</span><b class="ok">✓ ${fmtDT(o.debt.consentAt)}</b></div></div>` : ''}
     <div class="sect">To'lovlar</div>
     ${o.payments.map((p) => `<div class="pay-row" style="flex-wrap:wrap">${p.chek ? `<img class="chek" data-lb="${esc(asset(p.chek))}" src="${esc(asset(p.chek))}" alt="chek">` : `<span class="icon-btn">${ic('banknote')}</span>`}
       <div style="flex:1;min-width:0"><b>${lab[p.purpose]}</b><div class="dim" style="font-size:11px">${fmtDT(p.at)} · ${METH[p.method] || p.method}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
       <div class="tr"><b class="gold">${money(p.amount)}</b><div><span class="st-chip ${st[p.status][0]}">${st[p.status][1]}</span></div></div>
       ${p.status === 'pending' ? `<div class="acts full" style="width:100%"><button class="btn danger sm" data-act="reject" data-p="${p.id}">${ic('x')} Rad etish</button><button class="btn ok sm" data-act="confirm" data-p="${p.id}">${ic('check')} Tasdiqlash</button></div>` : ''}</div>`).join('')}
-    <div class="acts">${o.status === 'accepted' ? `<button class="btn ghost" id="deliv">${ic('package')} Topshirildi</button>` : ''}${o.kind === 'debt' && o.owed > 0.004 ? `<button class="btn ghost" id="cash">${ic('banknote')} Naqd to'lov</button>` : ''}</div>`, { cls: 'wide' });
+    <div class="acts">${o.status === 'accepted' && !o.prepAt ? `<button class="btn ghost" id="prep">${ic('hourglass')} Tayyorlanmoqda</button>` : ''}${o.status === 'accepted' ? `<button class="btn ghost" id="deliv">${ic('package')} Topshirildi</button>` : ''}${o.kind === 'debt' && o.owed > 0.004 ? `<button class="btn ghost" id="cash">${ic('banknote')} Naqd to'lov</button>` : ''}</div>`, { cls: 'wide' });
   const done = (msg) => { s.close(); toast(msg, 'ok'); reload && reload(true); };
   s.el.onclick = async (e) => {
     const lb = e.target.closest('[data-lb]'); if (lb) return lightbox(lb.dataset.lb);
@@ -46,6 +48,8 @@ function openAdminOrder(o, reload) {
     try { await api(`/admin/orders/${o.id}/payments/${b.dataset.p}`, { method: 'POST', body: { action: b.dataset.act } }); done(b.dataset.act === 'confirm' ? 'Tasdiqlandi' : 'Rad etildi'); }
     catch (err) { toast(err.message, 'err'); b.classList.remove('spin'); b.disabled = false; }
   };
+  const pr = $('#prep', s.el);
+  if (pr) pr.onclick = async () => { try { await api(`/admin/orders/${o.id}/preparing`, { method: 'POST' }); done("Tayyorlanmoqda — mijozga xabar yuborildi"); } catch (err) { toast(err.message, 'err'); } };
   const dv = $('#deliv', s.el);
   if (dv) dv.onclick = async () => { try { await api(`/admin/orders/${o.id}/delivered`, { method: 'POST' }); done('Topshirildi deb belgilandi'); } catch (err) { toast(err.message, 'err'); } };
   const ch = $('#cash', s.el);
@@ -274,6 +278,7 @@ async function aSettings() {
     <div class="acts"><button class="btn ghost" id="apw">${ic('lock')} Parolni o'zgartirish</button><button class="btn ghost" id="alink">${ic('send')} Telegramga ulash</button></div>
     <form id="sf" novalidate><div class="sect">To'lov rekvizitlari</div>${pay('payme', 'Payme')}${pay('click', 'Click')}${pay('paynet', 'Paynet')}
     <div class="sect">Dollar kursi</div><label class="field"><span>1$ = necha so'm</span><div class="inp np"><input name="rate" inputmode="numeric" value="${c.usdRate}"></div></label>
+    <div class="sect">Ombor ogohlantirishi</div><label class="field"><span>Qoldiq shundan kam bo'lsa — botga xabar</span><div class="inp np"><input name="low" inputmode="numeric" value="${c.lowStock}"></div></label>
     <div class="sect">Aloqa</div><label class="field"><span>Telefon</span><div class="inp np"><input name="phone" value="${esc(c.contact.phone)}"></div></label>
     <label class="field"><span>WhatsApp raqam (998...)</span><div class="inp np"><input name="wa" value="${esc(c.contact.whatsapp)}"></div></label>
     <label class="field"><span>Telegram username</span><div class="inp np"><input name="tgu" value="${esc(c.contact.telegram)}" placeholder="username"></div></label>
@@ -297,7 +302,7 @@ async function aSettings() {
     const btn = $('button[type=submit]', f); btn.classList.add('spin'); btn.disabled = true;
     try {
       await api('/admin/settings', { method: 'PUT', body: {
-        usdRate: g('rate'),
+        usdRate: g('rate'), lowStock: g('low'),
         pay: Object.fromEntries(['payme', 'click', 'paynet'].map((k) => [k, { card: g(k + '_card'), holder: g(k + '_holder'), link: g(k + '_link') }])),
         contact: { phone: g('phone'), whatsapp: g('wa'), telegram: g('tgu'), instagram: g('ig') },
         debt: { percent: g('pc'), days: g('dy'), max: g('mx'), text: g('txt') }
@@ -308,4 +313,74 @@ async function aSettings() {
   };
 }
 
-G.adminViews = { today: aToday, history: aHistory, products: aProducts, users: aUsers, settings: aSettings };
+/* ---------- Statistika: savdo grafigi, top tovarlar, kam qolganlar, promo-kodlar, fikrlar ---------- */
+const ASx = { seg: 'stats', days: 30 };
+async function aStats() {
+  const v = $('#view');
+  v.innerHTML = `<div class="page"><div class="seg" style="margin-bottom:14px"><button data-s="stats" class="${ASx.seg === 'stats' ? 'on' : ''}">Statistika</button><button data-s="promos" class="${ASx.seg === 'promos' ? 'on' : ''}">Promo-kodlar</button><button data-s="reviews" class="${ASx.seg === 'reviews' ? 'on' : ''}">Fikrlar</button></div><div id="sb">${'<div class="skel"></div>'.repeat(3)}</div></div>`;
+  $$('.seg button', v).forEach((b) => (b.onclick = () => { ASx.seg = b.dataset.s; aStats(); }));
+  G.reload = aStats;
+  if (ASx.seg === 'promos') return aPromos();
+  let r;
+  try { r = await api('/admin/stats?days=' + ASx.days); } catch (e) { return errView(e, aStats); }
+  if (G.atab !== 'stats') return;
+  const sb = $('#sb');
+  if (ASx.seg === 'reviews') {
+    sb.innerHTML = r.reviews.length ? `<div class="list">${r.reviews.map((x) => `<div class="mcard"><div class="mh"><b style="font-size:15px">${esc(x.product)}</b><span class="sp"></span>${starsHtml(x.stars)}<button class="icon-btn" data-del="${esc(x.id)}" aria-label="O'chirish" style="color:var(--err)">${ic('trash-2')}</button></div>
+      <div class="dim" style="font-size:11.5px">${esc(x.name)} · ${fmtDT(x.at)}</div>${x.text ? `<p style="margin:8px 0 0;font-size:13.5px">${esc(x.text)}</p>` : ''}</div>`).join('')}</div>`
+      : `<div class="empty">${ic('star')}<p style="margin:0">Hali fikr qoldirilmagan</p></div>`;
+    sb.onclick = async (e) => {
+      const d = e.target.closest('[data-del]'); if (!d) return;
+      if (!(await confirmBox("Fikrni o'chirish", "Bu baho va izoh o'chiriladi.", "O'chirish", true))) return;
+      try { await api('/admin/reviews/' + encodeURIComponent(d.dataset.del), { method: 'DELETE' }); toast("O'chirildi", 'ok'); aStats(); } catch (err) { toast(err.message, 'err'); }
+    };
+    return;
+  }
+  const max = Math.max(1, ...r.daily.map((d) => d.sum));
+  const lab = (d) => d.day.slice(8, 10) + '.' + d.day.slice(5, 7);
+  sb.innerHTML = `<div class="row" style="margin-bottom:12px">${[7, 30, 90].map((n) => `<button class="chip ${ASx.days === n ? 'on' : ''}" data-days="${n}">${n} kun</button>`).join('')}</div>
+    <div class="tiles"><div class="tile">${ic('inbox')}<small>Zakazlar</small><b>${r.orders}</b></div><div class="tile">${ic('coins')}<small>Savdo</small><b>${money(r.sum)}</b></div><div class="tile">${ic('receipt')}<small>O'rtacha chek</small><b>${money(r.avg)}</b></div><div class="tile">${ic('wallet')}<small>Qarzdorlar</small><b>${r.debtors.length}</b></div></div>
+    <div class="sect">Kunlik savdo ($)</div>
+    <div class="bars" role="img" aria-label="Kunlik savdo grafigi">${r.daily.map((d) => `<div class="bar" title="${lab(d)}: ${money(d.sum)} · ${d.orders} zakaz"><i style="height:${Math.round((d.sum / max) * 100)}%"></i></div>`).join('')}</div>
+    <div class="bars-x"><span>${lab(r.daily[0])}</span><span>${lab(r.daily[r.daily.length - 1])}</span></div>
+    <div class="sect">Eng ko'p sotilganlar</div>
+    ${r.top.length ? `<div class="list">${r.top.map((t, i) => `<div class="toprow"><span class="tn">${i + 1}</span><div class="tb"><b>${esc(t.name)}</b><div class="tl"><i style="width:${Math.round((t.sum / r.top[0].sum) * 100)}%"></i></div></div><div class="tr"><b class="gold">${money(t.sum)}</b><small class="dim">${qtyStr(t.qty, t.unit)}</small></div></div>`).join('')}</div>` : `<p class="muted" style="font-size:12.5px">Bu davrda sotuv yo'q</p>`}
+    <div class="sect">Omborda kam qolgan (≤ ${r.lowStock})</div>
+    ${r.low.length ? `<div class="list cols">${r.low.map((p) => `<div class="prow"><div class="th"><img loading="lazy" src="${esc(asset(p.img))}" alt=""></div><div><div class="n">${esc(p.name)}</div><div class="s">${esc(p.size)}</div></div><div class="pr"><small class="${p.stock <= 0 ? 'z' : 'warn'}">${p.stock <= 0 ? 'qolmagan' : 'qoldiq: ' + qtyStr(p.stock, p.unit)}</small></div></div>`).join('')}</div>` : `<p class="muted" style="font-size:12.5px">Hamma tovar yetarli ✓</p>`}
+    <div class="sect">Eng katta qarzdorlar</div>
+    ${r.debtors.length ? `<div class="list">${r.debtors.map((d) => `<div class="toprow"><span class="tn">№${d.no}</span><div class="tb"><b>${esc(d.name)}</b><div class="dim" style="font-size:11.5px">${esc(phoneShow(d.phone))}${d.dueAt ? ' · muddat ' + fmtD(d.dueAt) : ''}</div></div><div class="tr"><b class="${d.dueAt && d.dueAt < Date.now() ? 'err' : 'warn'}">${money(d.owed)}</b></div></div>`).join('')}</div>` : `<p class="muted" style="font-size:12.5px">Qarzdorlar yo'q ✓</p>`}`;
+  sb.onclick = (e) => { const b = e.target.closest('[data-days]'); if (b) { ASx.days = +b.dataset.days; aStats(); } };
+}
+
+async function aPromos() {
+  let list;
+  try { list = (await api('/admin/promos')).promos; } catch (e) { return errView(e, aStats); }
+  const sb = $('#sb');
+  sb.innerHTML = `<form class="mcard" id="pf" novalidate style="margin-bottom:14px"><div class="mh"><b style="font-size:17px">Yangi promo-kod</b></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="field"><span>Kod</span><div class="inp np"><input name="code" placeholder="YANGI10" autocapitalize="characters" maxlength="30"></div></label>
+      <label class="field"><span>Chegirma %</span><div class="inp np"><input name="percent" inputmode="numeric" placeholder="10"></div></label>
+      <label class="field"><span>Necha marta (0 = cheksiz)</span><div class="inp np"><input name="maxUses" inputmode="numeric" value="0"></div></label>
+      <label class="field"><span>Amal qilish muddati</span><div class="inp np"><input name="until" type="date"></div></label></div>
+    <label class="chk" style="margin-bottom:12px"><input type="checkbox" name="firstOnly"><span class="box">${ic('check')}</span><span class="t">Faqat birinchi buyurtma uchun</span></label>
+    <button class="btn block" type="submit">${ic('badge-percent')} Saqlash</button></form>
+    <div class="list">${list.map((p) => `<div class="mcard"><div class="mh"><b class="gold" style="font:700 20px var(--serif)">${esc(p.code)}</b><span class="st-chip ${p.active ? 'ok' : 'gr'}">−${p.percent}%</span><span class="sp"></span>
+      <button class="icon-btn" data-tg="${esc(p.code)}" aria-label="Yoqish/o'chirish">${ic(p.active ? 'eye' : 'eye-off')}</button><button class="icon-btn" data-del="${esc(p.code)}" aria-label="O'chirish" style="color:var(--err)">${ic('trash-2')}</button></div>
+      <div class="dim" style="font-size:12px">Ishlatildi: <b>${p.used}${p.maxUses ? ' / ' + p.maxUses : ''}</b>${p.firstOnly ? ' · faqat 1-buyurtma' : ''}${p.until ? ' · ' + fmtD(p.until - 1) + ' gacha' : ''}${p.active ? '' : ' · <span class="err">o\'chirilgan</span>'}</div></div>`).join('') || `<div class="empty">${ic('badge-percent')}<p style="margin:0">Promo-kod yo'q</p></div>`}</div>`;
+  const f = $('#pf');
+  const save = async (body) => { await api('/admin/promos', { method: 'POST', body }); toast('Saqlandi', 'ok'); aStats(); };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', f); btn.classList.add('spin'); btn.disabled = true;
+    try { await save({ code: f.code.value, percent: f.percent.value, maxUses: f.maxUses.value, until: f.until.value, firstOnly: f.firstOnly.checked, active: true }); }
+    catch (err) { toast(err.message, 'err'); btn.classList.remove('spin'); btn.disabled = false; }
+  };
+  sb.onclick = async (e) => {
+    const t = e.target.closest('[data-tg]'), d = e.target.closest('[data-del]');
+    try {
+      if (t) { const p = list.find((x) => x.code === t.dataset.tg); await save({ ...p, until: p.until ? dayKeyT(p.until - 1) : '', active: !p.active }); }
+      if (d && await confirmBox("Promo-kodni o'chirish", `${d.dataset.del} o'chiriladi.`, "O'chirish", true)) { await api('/admin/promos/' + encodeURIComponent(d.dataset.del), { method: 'DELETE' }); toast("O'chirildi", 'ok'); aStats(); }
+    } catch (err) { toast(err.message, 'err'); }
+  };
+}
+
+G.adminViews = { today: aToday, history: aHistory, stats: aStats, products: aProducts, users: aUsers, settings: aSettings };

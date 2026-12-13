@@ -3,3 +3,7 @@ node_modules
 .env.example
 data/db
 *.log
+
+# papkaga tashlangan xom rasm/videolar (saytdagi nusxalari public/img ichida)
+/photo_*.jpg
+/video_*.mp4

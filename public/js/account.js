@@ -80,11 +80,29 @@ function openOrder(o) {
   if (!o) return;
   const s = openSheet(`${sheetTitle(`Buyurtma №${o.no}`)}
     <div class="row wrap" style="margin-bottom:12px">${stChip(o)}${kindChip(o)}<span class="dim" style="font-size:11.5px">${fmtDT(o.createdAt)}</span></div>
-    ${excelTable(o.items.map((i) => ({ name: i.name, size: i.size, price: i.price, qty: i.qty, unit: i.unit, sum: i.sum })), o.total)}
+    ${stagesHtml(o)}
+    ${excelTable(o.items.map((i) => ({ name: i.name, size: i.size, price: i.price, qty: i.qty, unit: i.unit, sum: i.sum })), o.subtotal || o.total)}
+    ${o.discount ? `<div class="kvs" style="margin-top:12px"><div><span>Promo-kod ${esc(o.discount.code)} (−${o.discount.percent}%)</span><b class="ok">−${money(o.discount.amount)}</b></div><div><span>Jami to'lov</span><b class="gold">${money(o.total)}</b></div></div>` : ''}
     ${o.comment ? `<div class="kvs" style="margin-top:12px"><div><span>Izoh</span><b>${esc(o.comment)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div></div>${dueHtml(o)}` : ''}
-    <div class="sect">To'lovlar</div>${paymentsHtml(o)}`, { cls: 'wide' });
+    <div class="sect">To'lovlar</div>${paymentsHtml(o)}
+    <button class="btn ghost block" style="margin-top:16px" id="again">${ic('rotate-ccw')} Qayta buyurtma</button>`, { cls: 'wide' });
   s.el.onclick = (e) => { const i = e.target.closest('[data-lb]'); if (i) lightbox(i.dataset.lb); };
+  $('#again', s.el).onclick = async () => {
+    try { await G.loadProducts(); } catch (e) { return toast(e.message, 'err'); }
+    let added = 0, miss = 0;
+    for (const it of o.items) {
+      const p = G.pmap[it.pid];
+      if (!p || p.stock <= 0) { miss++; continue; }
+      const q = Math.min(p.stock, clampR((G.cart[p.id] || 0) + it.qty));
+      if (q > (G.cart[p.id] || 0)) { G.cart[p.id] = q; added++; }
+    }
+    saveCart();
+    if (!added) return toast("Bu buyurtmadagi mahsulotlar hozir mavjud emas", 'err');
+    s.close(); hap('ok');
+    toast(`${added} ta mahsulot savatga qo'shildi${miss ? ` · ${miss} tasi mavjud emas` : ''}`, 'ok');
+    G.go('cart');
+  };
 }
 
 /* ---------- Profil ---------- */

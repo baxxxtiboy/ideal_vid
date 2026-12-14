@@ -288,7 +288,14 @@ app.use((req, res, next) => {          // Live Server (5500) bilan ishlash uchun
 });
 app.use(express.json({ limit: '6mb' }));
 
-app.get('/healthz', (req, res) => res.json({ ok: ready, db: ready ? 'ok' : bootError ? 'xato' : 'ulanmoqda', t: now() }));
+app.get('/healthz', wrap(async (req, res) => {
+  // ?db=1 — bazaga haqiqiy yozuv yuboradi (GitHub Actions har 2 kunda chaqiradi: bepul Supabase pauza bo'lib qolmasin)
+  if (req.query.db && ready && store.be && store.be.ping) {
+    limit(req, 'hz', 20);
+    try { await store.be.ping(2); } catch (e) { return res.status(503).json({ ok: false, db: 'xato', error: e.message, t: now() }); }
+  }
+  res.status(ready || !req.query.db ? 200 : 503).json({ ok: ready, db: ready ? 'ok' : bootError ? 'xato' : 'ulanmoqda', usdRate: ready ? S.usdRate : undefined, t: now() });
+}));
 
 // Baza ulanmaguncha hamma narsa shu yerda to'xtaydi: sahifada aniq sabab ko'rsatiladi (Render loglariga kirmasdan ham tushunarli bo'lishi uchun)
 app.use((req, res, next) => {
@@ -802,14 +809,43 @@ admin.delete('/months/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* ---- Dollar kursi: Markaziy bank (cbu.uz), ishlamasa open.er-api.com; har 6 soatda */
+async function fetchRate() {
+  const get = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+  try {
+    const j = await get('https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/');
+    const v = parseFloat(j && j[0] && j[0].Rate);
+    if (v > 1000 && v < 1e6) return { rate: Math.round(v), src: 'Markaziy bank' };
+  } catch (e) { console.error('kurs (cbu):', e.message); }
+  try {
+    const j = await get('https://open.er-api.com/v6/latest/USD');
+    const v = Number(j && j.rates && j.rates.UZS);
+    if (v > 1000 && v < 1e6) return { rate: Math.round(v), src: 'open.er-api.com' };
+  } catch (e) { console.error('kurs (er-api):', e.message); }
+  return null;
+}
+async function updateRate(force) {
+  if (S.autoRate === false) return false;
+  if (!force && S.rateAt && now() - S.rateAt < 3 * 3600e3) return false;   // tez-tez qayta ishga tushganda ortiqcha so'rov qilmaydi
+  const r = await fetchRate();
+  if (!r) return false;
+  const old = S.usdRate;
+  S.usdRate = r.rate; S.rateAt = now(); S.rateSrc = r.src;
+  await store.put('settings', S);
+  if (old !== r.rate) console.log(`Dollar kursi yangilandi: ${old} → ${r.rate} (${r.src})`);
+  return true;
+}
+
 const settingsOut = () => ({
+  autoRate: S.autoRate !== false, rateAt: S.rateAt || null, rateSrc: S.rateSrc || '',
   botName: S.botName, usdRate: S.usdRate, pay: S.pay, contact: S.contact, debt: S.debt, lowStock: S.lowStock || LOW_STOCK,
   telegramLinked: !!(S.adminChat || process.env.ADMIN_CHAT_ID), hasBot: bot.enabled
 });
 admin.get('/settings', (req, res) => res.json(settingsOut()));
 admin.put('/settings', wrap(async (req, res) => {
   const b = req.body || {};
-  if (b.usdRate !== undefined) { const v = Number(b.usdRate); if (!(v > 0)) throw bad("Dollar kursi noto'g'ri"); S.usdRate = v; }
+  if (b.autoRate !== undefined) S.autoRate = !!b.autoRate;
+  if (b.usdRate !== undefined && S.autoRate === false) { const v = Number(b.usdRate); if (!(v > 0)) throw bad("Dollar kursi noto'g'ri"); S.usdRate = v; }
   if (b.lowStock !== undefined) { const v = Math.round(Number(b.lowStock)); if (!(v >= 0 && v <= 100000)) throw bad("Ogohlantirish chegarasi noto'g'ri"); S.lowStock = v; }
   if (b.pay) for (const k of Object.keys(METHODS)) if (b.pay[k]) S.pay[k] = { card: str(b.pay[k].card, 40), holder: str(b.pay[k].holder, 60), link: str(b.pay[k].link, 300) };
   if (b.contact) S.contact = {
@@ -822,6 +858,7 @@ admin.put('/settings', wrap(async (req, res) => {
     S.debt = { percent: pc, days: Math.round(dy), max: Math.round(mx), text: str(b.debt.text, 600) || DEFAULT_CONSENT };
   }
   await store.put('settings', S);
+  if (b.autoRate) await updateRate(true).catch((e) => console.error('kurs:', e.message));
   res.json(settingsOut());
 }));
 admin.post('/link-code', wrap(async (req, res) => {
@@ -941,6 +978,8 @@ async function seed() {
     }
   }
   bot.start();
+  updateRate().catch((e) => console.error('kurs:', e.message));
+  setInterval(() => updateRate().catch((e) => console.error('kurs:', e.message)), 6 * 3600e3).unref();
   setTimeout(() => remindDebts().catch((e) => console.error('remind:', e.message)), 15e3).unref();
   setInterval(() => remindDebts().catch((e) => console.error('remind:', e.message)), 3600e3).unref();
 })().catch((e) => { console.error(e); process.exit(1); });

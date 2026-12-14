@@ -1,0 +1,27 @@
+# Saytni va bazani "tirik" saqlash.
+# Bepul Supabase loyihasi 7 kun ishlatilmasa pauza bo'ladi, Render esa tashrif bo'lmasa uxlaydi.
+# Bu ish har 2 kunda saytni uyg'otadi va bazaga kichik yozuv yuboradi.
+# Agar sayt yoki baza javob bermasa — ish "failed" bo'ladi va GitHub sizga email yuboradi (bu eslatma).
+name: Sayt tirikligi
+
+on:
+  schedule:
+    - cron: '0 6 */2 * *'   # har 2 kunda, Toshkent vaqti bilan 11:00
+  workflow_dispatch: {}      # GitHub → Actions → "Run workflow" bilan qo'lda ham ishga tushadi
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Saytni uyg'otish va bazani tekshirish
+        env:
+          SITE: https://ideal-vid.onrender.com
+        run: |
+          for i in 1 2 3 4 5 6 7 8; do
+            body=$(curl -s -m 60 "$SITE/healthz?db=1" || true)
+            echo "[$i] $body"
+            if echo "$body" | grep -q '"ok":true'; then echo "✅ Sayt va baza ishlayapti"; exit 0; fi
+            sleep 20
+          done
+          echo "::error::Sayt yoki baza javob bermayapti. Supabase dashboard → loyiha → «Restore project» ni tekshiring."
+          exit 1

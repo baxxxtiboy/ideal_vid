@@ -277,7 +277,10 @@ async function aSettings() {
     <div class="info"><div class="it">${ic('user')}<div><small>Admin</small>${esc(G.me.username)}</div></div><div class="it">${ic('send')}<div><small>Telegram xabarnomalari</small>${c.telegramLinked ? '<span class="ok">ulangan ✓</span>' : c.hasBot ? '<span class="warn">ulanmagan</span>' : '<span class="dim">bot o\'chiq (BOT_TOKEN yo\'q)</span>'}</div></div></div>
     <div class="acts"><button class="btn ghost" id="apw">${ic('lock')} Parolni o'zgartirish</button><button class="btn ghost" id="alink">${ic('send')} Telegramga ulash</button></div>
     <form id="sf" novalidate><div class="sect">To'lov rekvizitlari</div>${pay('payme', 'Payme')}${pay('click', 'Click')}${pay('paynet', 'Paynet')}
-    <div class="sect">Dollar kursi</div><label class="field"><span>1$ = necha so'm</span><div class="inp np"><input name="rate" inputmode="numeric" value="${c.usdRate}"></div></label>
+    <div class="sect">Dollar kursi</div>
+    <label class="chk" style="margin-bottom:10px"><input type="checkbox" name="auto" ${c.autoRate ? 'checked' : ''}><span class="box">${ic('check')}</span><span class="t">Avtomatik yangilansin (Markaziy bank kursi, har 6 soatda)</span></label>
+    <label class="field"><span>1$ = necha so'm</span><div class="inp np"><input name="rate" inputmode="numeric" value="${c.usdRate}" ${c.autoRate ? 'disabled' : ''}></div>
+      <div class="hint" id="rate-h">${c.autoRate ? (c.rateAt ? `Oxirgi yangilanish: ${fmtDT(c.rateAt)} · ${esc(c.rateSrc)}` : 'Birinchi yangilanish kutilmoqda…') : "Qo'lda kiritilgan kurs ishlatiladi"}</div></label>
     <div class="sect">Ombor ogohlantirishi</div><label class="field"><span>Qoldiq shundan kam bo'lsa — botga xabar</span><div class="inp np"><input name="low" inputmode="numeric" value="${c.lowStock}"></div></label>
     <div class="sect">Aloqa</div><label class="field"><span>Telefon</span><div class="inp np"><input name="phone" value="${esc(c.contact.phone)}"></div></label>
     <label class="field"><span>WhatsApp raqam (998...)</span><div class="inp np"><input name="wa" value="${esc(c.contact.whatsapp)}"></div></label>
@@ -296,13 +299,14 @@ async function aSettings() {
     } catch (e) { toast(e.message, 'err'); }
   };
   const f = $('#sf');
+  f.auto.onchange = () => { f.rate.disabled = f.auto.checked; $('#rate-h').textContent = f.auto.checked ? 'Saqlangach Markaziy bank kursi olinadi' : "Qo'lda kiritilgan kurs ishlatiladi"; };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const g = (n) => f[n].value;
     const btn = $('button[type=submit]', f); btn.classList.add('spin'); btn.disabled = true;
     try {
       await api('/admin/settings', { method: 'PUT', body: {
-        usdRate: g('rate'), lowStock: g('low'),
+        autoRate: f.auto.checked, ...(f.auto.checked ? {} : { usdRate: g('rate') }), lowStock: g('low'),
         pay: Object.fromEntries(['payme', 'click', 'paynet'].map((k) => [k, { card: g(k + '_card'), holder: g(k + '_holder'), link: g(k + '_link') }])),
         contact: { phone: g('phone'), whatsapp: g('wa'), telegram: g('tgu'), instagram: g('ig') },
         debt: { percent: g('pc'), days: g('dy'), max: g('mx'), text: g('txt') }

@@ -9,10 +9,20 @@ on:
     - cron: '0 6 */2 * *'   # har 2 kunda, Toshkent vaqti bilan 11:00
   workflow_dispatch: {}      # GitHub → Actions → "Run workflow" bilan qo'lda ham ishga tushadi
 
+permissions:
+  actions: write   # quyidagi "qayta yoqish" qadami uchun (repo kodiga yozish huquqi berilmaydi)
+
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
+      # GitHub repoda 60 kun o'zgarish bo'lmasa jadvaldagi ishlarni o'chiradi.
+      # Har safar ishni API orqali qayta "yoqib" qo'yamiz — hisoblagich nolga tushadi, commit kerak emas.
+      - name: 60 kunlik o'chirilishdan saqlash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/tiriklik.yml/enable" && echo "✅ Ish faol holatda qoldirildi"
+
       - name: Saytni uyg'otish va bazani tekshirish
         env:
           SITE: https://ideal-vid.onrender.com

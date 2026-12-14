@@ -94,3 +94,6 @@
 .toprow .tr{text-align:right}
 .toprow .tr b{display:block;font:700 17px var(--serif)}
 .toprow .tr small{font-size:10.5px}
+
+/* ---- Hamma tovar rasmi bir xil toza oq fonda */
+.timg,.pz-img,.crow .th,.prow .th{background:#fff}

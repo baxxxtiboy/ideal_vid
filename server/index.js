@@ -23,6 +23,8 @@ const express = require('express');
 const { Store } = require('./store');
 const U = require('./util');
 const createBot = require('./bot');
+const compression = require('compression');
+const OPS = require('./ops');
 
 const PORT = Number(process.env.PORT) || 3000;
 const DAY = 86400e3;
@@ -281,6 +283,10 @@ async function notifyPayment(o, p, title) {
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
+app.use(OPS.requestLog);                   // sekin/xato so'rovlar logga
+app.use(OPS.securityHeaders);              // xavfsizlik sarlavhalari
+app.use(compression({ threshold: 1024 })); // gzip: JS/CSS/JSON ~4–6 baravar kichrayadi
+app.use('/api', OPS.apiLimiter({ max: 1200, windowMs: 60e3 })); // mobil operatorlarda ko'p odam bitta IP'da bo'ladi
 app.use((req, res, next) => {          // Live Server (5500) bilan ishlash uchun CORS
   res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' });
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -294,7 +300,7 @@ app.get('/healthz', wrap(async (req, res) => {
     limit(req, 'hz', 20);
     try { await store.be.ping(2); } catch (e) { return res.status(503).json({ ok: false, db: 'xato', error: e.message, t: now() }); }
   }
-  res.status(ready || !req.query.db ? 200 : 503).json({ ok: ready, db: ready ? 'ok' : bootError ? 'xato' : 'ulanmoqda', usdRate: ready ? S.usdRate : undefined, t: now() });
+  res.status(ready || !req.query.db ? 200 : 503).json({ ok: ready, db: ready ? 'ok' : bootError ? 'xato' : 'ulanmoqda', usdRate: ready ? S.usdRate : undefined, up: Math.round(process.uptime()), t: now() });
 }));
 
 // Baza ulanmaguncha hamma narsa shu yerda to'xtaydi: sahifada aniq sabab ko'rsatiladi (Render loglariga kirmasdan ham tushunarli bo'lishi uchun)
@@ -869,15 +875,88 @@ admin.post('/link-code', wrap(async (req, res) => {
   res.json({ code, minutes: 10 });
 }));
 
+/* ---- server holati va zaxira nusxa */
+const BOOT_AT = now();
+const backupOut = () => ({ auto: S.backupAuto !== false, at: S.backupAt || null, ok: S.backupOk !== false, err: S.backupErr || '' });
+admin.get('/system', (req, res) => {
+  const m = process.memoryUsage();
+  res.json({
+    node: process.version, up: Math.round(process.uptime()), bootAt: BOOT_AT, db: store.kind, pendingWrites: store.pendingWrites(),
+    memMb: Math.round(m.rss / 1048576), heapMb: Math.round(m.heapUsed / 1048576),
+    counts: Object.fromEntries(['users', 'products', 'orders', 'reviews', 'promos'].map((c) => [c, store.list(c).length])),
+    backup: backupOut(), telegram: !!(bot.enabled && (S.adminChat || process.env.ADMIN_CHAT_ID))
+  });
+});
+admin.get('/backup', (req, res) => {
+  const f = OPS.backupFile(store);
+  res.set({ 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'no-store' }).send(f.buf);
+});
+admin.post('/backup/telegram', wrap(async (req, res) => {
+  limit(req, 'bk', 10);
+  const r = await sendBackup('qo\'lda');
+  if (!r) throw bad("Telegram ulanmagan: avval «Telegramga ulash» tugmasi orqali botni ulang");
+  res.json({ backup: backupOut() });
+}));
+admin.put('/backup', wrap(async (req, res) => {
+  S.backupAuto = !!(req.body || {}).auto;
+  await store.put('settings', S);
+  res.json({ backup: backupOut() });
+}));
+admin.post('/restore', express.raw({ type: () => true, limit: '60mb' }), wrap(async (req, res) => {
+  limit(req, 'rs', 5);
+  const d = OPS.parseBackup(req.body);
+  await sendBackup('tiklashdan oldingi holat').catch((e) => console.error('zaxira:', e.message)); // har ehtimolga qarshi
+  const keep = { secret: S.secret, adminChat: S.adminChat, linkCode: null, katalog: S.katalog };
+  const counts = await OPS.restoreBackup(store, d, keep);
+  S = store.get('settings', 'main');
+  console.log('Baza zaxiradan tiklandi:', JSON.stringify(counts));
+  res.json({ ok: true, counts, from: d.at });
+}));
+
+/** Zaxira nusxani admin Telegramiga yuboradi. Telegram ulanmagan bo'lsa false. */
+async function sendBackup(why) {
+  const f = OPS.backupFile(store);
+  const c = f.counts;
+  const kb = Math.max(1, Math.round(f.buf.length / 1024));
+  let sent;
+  try {
+    sent = await bot.sendAdminDoc(f.buf, f.name,
+      `💾 <b>Zaxira nusxa</b> (${why})\n👥 ${c.users} mijoz · 📦 ${c.products} tovar · 🧾 ${c.orders} buyurtma · ⭐ ${c.reviews} fikr\n${kb} KB — saqlab qo'ying. Tiklash: Admin → Sozlama → Zaxira nusxa.`);
+  } catch (e) {
+    S.backupOk = false; S.backupErr = e.message.slice(0, 200); await store.put('settings', S);
+    throw e;
+  }
+  if (!sent) return false;
+  S.backupAt = f.at; S.backupOk = true; S.backupErr = '';
+  await store.put('settings', S);
+  return true;
+}
+/** Har kuni bir marta avtomatik (oxirgisidan 24 soat o'tgan bo'lsa) */
+async function autoBackup() {
+  if (!ready || S.backupAuto === false) return;
+  if (S.backupAt && now() - S.backupAt < DAY - 30 * 60e3) return;
+  await sendBackup('kunlik');
+}
+
 /* ---- statik fayllar */
 const PUB = path.join(__dirname, '..', 'public');
+// index.html'dagi CSS/JS havolalariga fayl xeshi qo'shiladi (?v=...) → ular 1 yil keshlanadi, o'zgarsa darhol yangilanadi
+let INDEX_HTML = OPS.versionedIndex(PUB);
+const DEV = process.env.NODE_ENV !== 'production' && !process.env.RENDER;
+const sendIndex = (req, res) => {
+  if (DEV) INDEX_HTML = OPS.versionedIndex(PUB);   // lokalda har safar qayta hisoblanadi
+  res.type('html').set('Cache-Control', 'no-cache').send(INDEX_HTML);
+};
+app.get(['/', '/index.html'], sendIndex);
 app.use(express.static(PUB, {
+  index: false,
   setHeaders: (res, p) => {
-    if (/\.(webp|woff2|png|jpg|svg|mp4|webm)$/i.test(p)) res.set('Cache-Control', 'public, max-age=604800');
+    if (res.req && res.req.query && res.req.query.v && /\.(css|js)$/i.test(p)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    else if (/\.(webp|woff2|png|jpg|svg|mp4|webm)$/i.test(p)) res.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
     else res.set('Cache-Control', 'no-cache');
   }
 }));
-app.get(/^\/(?!api\/|tg\/).*/, (req, res) => res.sendFile(path.join(PUB, 'index.html')));
+app.get(/^\/(?!api\/|tg\/).*/, sendIndex);
 
 app.use((err, req, res, next) => {  // eslint-disable-line no-unused-vars
   const status = err.status || (err.type === 'entity.too.large' ? 413 : 500);
@@ -886,6 +965,21 @@ app.use((err, req, res, next) => {  // eslint-disable-line no-unused-vars
 });
 
 /* ---------------------------------------------------------------- boshlash */
+let server;
+// Render qayta ishga tushirganda (deploy) — yangi so'rov qabul qilinmaydi, navbatdagi yozuvlar bazaga yetkaziladi, keyin chiqiladi
+let stopping = false;
+async function shutdown(sig) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${sig}: server to'xtatilmoqda…`);
+  if (server) server.close();
+  await Promise.race([store.drain().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (e) => console.error('Ushlanmagan xato:', e && e.stack ? e.stack : e));
+
 async function remindDebts() {
   const t = now(), day = U.dayKey(t), late = [];
   for (const o of store.list('orders')) {
@@ -963,7 +1057,7 @@ async function seed() {
 
 (async () => {
   // Avval port ochiladi (Render sog'lig'ini ko'radi), keyin baza ulanadi. Ulanmasa — sabab sahifada ko'rinadi va har 20 soniyada qayta uriniladi.
-  await new Promise((resolve) => app.listen(PORT, () => { console.log(`GLASS-IDEAL_VITRAJ ishga tushdi → http://localhost:${PORT}`); resolve(); }));
+  await new Promise((resolve) => { server = app.listen(PORT, () => { console.log(`GLASS-IDEAL_VITRAJ ishga tushdi → http://localhost:${PORT}`); resolve(); }); });
   for (;;) {
     try {
       await store.init();
@@ -982,4 +1076,6 @@ async function seed() {
   setInterval(() => updateRate().catch((e) => console.error('kurs:', e.message)), 6 * 3600e3).unref();
   setTimeout(() => remindDebts().catch((e) => console.error('remind:', e.message)), 15e3).unref();
   setInterval(() => remindDebts().catch((e) => console.error('remind:', e.message)), 3600e3).unref();
+  setTimeout(() => autoBackup().catch((e) => console.error('zaxira:', e.message)), 90e3).unref();
+  setInterval(() => autoBackup().catch((e) => console.error('zaxira:', e.message)), 3600e3).unref();
 })().catch((e) => { console.error(e); process.exit(1); });

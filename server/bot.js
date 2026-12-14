@@ -69,6 +69,25 @@ function createBot(h) {
     if (!j.ok) throw new Error("sendPhoto: " + (j.description || r.status));
   }
 
+  /** Fayl yuborish (zaxira nusxa uchun) */
+  async function sendDocument(chat_id, buf, filename, caption) {
+    const fd = new FormData();
+    fd.append("chat_id", String(chat_id));
+    fd.append("caption", String(caption || "").slice(0, 1000));
+    fd.append("parse_mode", "HTML");
+    fd.append("document", new Blob([buf], { type: "application/gzip" }), filename);
+    const r = await fetch(api + "sendDocument", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw new Error("sendDocument: " + (j.description || r.status));
+  }
+  /** Adminga fayl (Telegram ulanmagan bo'lsa false qaytaradi) */
+  async function sendAdminDoc(buf, filename, caption) {
+    const chat = enabled && h.adminChat();
+    if (!chat) return false;
+    await sendDocument(chat, buf, filename, caption);
+    return true;
+  }
+
   const webAppKb = () =>
     publicUrl.startsWith("https://")
       ? {
@@ -291,6 +310,7 @@ function createBot(h) {
     checkHook,
     verifyInitData,
     notifyAdmin,
+    sendAdminDoc,
     notifyUser,
     esc,
   };

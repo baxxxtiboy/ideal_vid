@@ -317,9 +317,18 @@ class Store {
   async put(c, doc) { this.m[c].set(String(doc.id), doc); await this.be.upsert(c, doc, () => this.list(c)); return doc; }
   async putMany(c, docs) { for (const d of docs) this.m[c].set(String(d.id), d); await this.be.upsertMany(c, docs, () => this.list(c)); return docs; }
   async del(c, id) { this.m[c].delete(String(id)); await this.be.remove(c, String(id), () => this.list(c)); }
+  /** To'xtashdan oldin: navbatdagi hamma yozuvlar bazaga yetib borishini kutadi */
+  async drain() {
+    if (!this.be) return;
+    if (this.be.flushAll) this.be.flushAll();
+    if (this.be.chain) await this.be.chain;
+  }
+  /** Navbatda turgan / xato bergan yozuvlar soni */
+  pendingWrites() { return this.be && this.be.failed ? this.be.failed.size : 0; }
+  get kind() { return !this.be ? '—' : this.be.constructor.name.replace('Backend', ''); }
   saveFile(id, buf, mime) { return this.be.saveFile(id, buf, mime); }
   getFile(id) { return this.be.getFile(id); }
   hasFile(id) { return this.be.hasFile(id); }
 }
 
-module.exports = { Store };
+module.exports = { Store, COLS };

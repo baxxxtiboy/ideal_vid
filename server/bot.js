@@ -70,21 +70,22 @@ function createBot(h) {
   }
 
   /** Fayl yuborish (zaxira nusxa uchun) */
-  async function sendDocument(chat_id, buf, filename, caption) {
+  async function sendDocument(chat_id, buf, filename, caption, silent) {
     const fd = new FormData();
     fd.append("chat_id", String(chat_id));
     fd.append("caption", String(caption || "").slice(0, 1000));
     fd.append("parse_mode", "HTML");
+    if (silent) fd.append("disable_notification", "true");
     fd.append("document", new Blob([buf], { type: "application/gzip" }), filename);
     const r = await fetch(api + "sendDocument", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
     if (!j.ok) throw new Error("sendDocument: " + (j.description || r.status));
   }
   /** Adminga fayl (Telegram ulanmagan bo'lsa false qaytaradi) */
-  async function sendAdminDoc(buf, filename, caption) {
+  async function sendAdminDoc(buf, filename, caption, silent) {
     const chat = enabled && h.adminChat();
     if (!chat) return false;
-    await sendDocument(chat, buf, filename, caption);
+    await sendDocument(chat, buf, filename, caption, silent);
     return true;
   }
 

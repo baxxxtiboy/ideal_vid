@@ -914,28 +914,40 @@ admin.post('/restore', express.raw({ type: () => true, limit: '60mb' }), wrap(as
 }));
 
 /** Zaxira nusxani admin Telegramiga yuboradi. Telegram ulanmagan bo'lsa false. */
-async function sendBackup(why) {
+async function sendBackup(why, silent = false) {
   const f = OPS.backupFile(store);
+  const hash = dataHash();
   const c = f.counts;
   const kb = Math.max(1, Math.round(f.buf.length / 1024));
   let sent;
   try {
     sent = await bot.sendAdminDoc(f.buf, f.name,
-      `💾 <b>Zaxira nusxa</b> (${why})\n👥 ${c.users} mijoz · 📦 ${c.products} tovar · 🧾 ${c.orders} buyurtma · ⭐ ${c.reviews} fikr\n${kb} KB — saqlab qo'ying. Tiklash: Admin → Sozlama → Zaxira nusxa.`);
+      `💾 <b>Zaxira nusxa</b> (${why})\n👥 ${c.users} mijoz · 📦 ${c.products} tovar · 🧾 ${c.orders} buyurtma · ⭐ ${c.reviews} fikr\n${kb} KB — saqlab qo'ying. Tiklash: Admin → Sozlama → Zaxira nusxa.`, silent);
   } catch (e) {
     S.backupOk = false; S.backupErr = e.message.slice(0, 200); await store.put('settings', S);
     throw e;
   }
   if (!sent) return false;
-  S.backupAt = f.at; S.backupOk = true; S.backupErr = '';
+  S.backupAt = f.at; S.backupOk = true; S.backupErr = ''; S.backupHash = hash;
   await store.put('settings', S);
   return true;
 }
-/** Har kuni bir marta avtomatik (oxirgisidan 24 soat o'tgan bo'lsa) */
+const BACKUP_EVERY = 10 * 60e3;   // har 10 daqiqada
+/** Ma'lumotlar xeshi (zaxira vaqti/kurs kabi xizmat maydonlarisiz) — o'zgarmagan bo'lsa bir xil fayl qayta yuborilmaydi */
+function dataHash() {
+  const skip = new Set(['backupAt', 'backupOk', 'backupErr', 'backupHash', 'rateAt', 'rateSrc', 'usdRate', 'linkCode']);
+  const h = crypto.createHash('sha1');
+  for (const c of ['users', 'products', 'orders', 'months', 'settings', 'reviews', 'promos']) {
+    for (const d of store.list(c)) h.update(c + JSON.stringify(c === 'settings' ? Object.fromEntries(Object.entries(d).filter(([k]) => !skip.has(k))) : d));
+  }
+  return h.digest('hex');
+}
+/** Har 10 daqiqada avtomatik (ovozsiz xabar). Oxirgi nusxadan beri hech narsa o'zgarmagan bo'lsa — yuborilmaydi. */
 async function autoBackup() {
   if (!ready || S.backupAuto === false) return;
-  if (S.backupAt && now() - S.backupAt < DAY - 30 * 60e3) return;
-  await sendBackup('kunlik');
+  if (S.backupAt && now() - S.backupAt < BACKUP_EVERY - 30e3) return;
+  if (S.backupHash && S.backupHash === dataHash()) return;
+  await sendBackup('avtomatik', true);
 }
 
 /* ---- statik fayllar */
@@ -1077,5 +1089,5 @@ async function seed() {
   setTimeout(() => remindDebts().catch((e) => console.error('remind:', e.message)), 15e3).unref();
   setInterval(() => remindDebts().catch((e) => console.error('remind:', e.message)), 3600e3).unref();
   setTimeout(() => autoBackup().catch((e) => console.error('zaxira:', e.message)), 90e3).unref();
-  setInterval(() => autoBackup().catch((e) => console.error('zaxira:', e.message)), 3600e3).unref();
+  setInterval(() => autoBackup().catch((e) => console.error('zaxira:', e.message)), BACKUP_EVERY).unref();
 })().catch((e) => { console.error(e); process.exit(1); });

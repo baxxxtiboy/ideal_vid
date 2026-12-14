@@ -333,12 +333,12 @@ async function loadSystem() {
       <div class="it">${ic('clock')}<div><small>Server ishlayapti</small>${upTxt(r.up)} · ${r.memMb} MB xotira</div></div>
       <div class="it">${ic('package')}<div><small>Ma'lumotlar</small>${c.users} mijoz · ${c.products} tovar · ${c.orders} buyurtma · ${c.reviews} fikr</div></div>
       <div class="it">${ic('history')}<div><small>Oxirgi zaxira nusxa</small>${b.at ? fmtDT(b.at) : '<span class="warn">hali olinmagan</span>'}${!b.ok && b.err ? ` <span class="warn">· xato: ${esc(b.err)}</span>` : ''}</div></div></div>
-    <label class="chk" style="margin:12px 0"><input type="checkbox" id="bk-auto" ${b.auto ? 'checked' : ''}><span class="box">${ic('check')}</span><span class="t">Har kuni avtomatik zaxira nusxa Telegramga yuborilsin${r.telegram ? '' : ' <span class="warn">(Telegram ulanmagan)</span>'}</span></label>
+    <label class="chk" style="margin:12px 0"><input type="checkbox" id="bk-auto" ${b.auto ? 'checked' : ''}><span class="box">${ic('check')}</span><span class="t">Har 10 daqiqada avtomatik zaxira nusxa Telegramga yuborilsin (o'zgarish bo'lsa, ovozsiz)${r.telegram ? '' : ' <span class="warn">(Telegram ulanmagan)</span>'}</span></label>
     <div class="acts"><button class="btn ghost" id="bk-tg">${ic('send')} Telegramga yuborish</button><button class="btn ghost" id="bk-dl">${ic('download')} Yuklab olish</button></div>
     <button class="btn ghost block" style="margin-top:10px" id="bk-rs">${ic('upload')} Zaxiradan tiklash</button><input type="file" id="bk-file" accept=".gz,.json,application/gzip,application/json" hidden>
     <p class="hint">Zaxiraga mijozlar, tovarlar, buyurtmalar, qarzlar, fikrlar, promo-kodlar va sozlamalar kiradi. Faylni Telegramda saqlab qo'ying — Supabase o'chib qolsa ham ma'lumot yo'qolmaydi.</p>`;
   $('#bk-auto').onchange = async (e) => {
-    try { await api('/admin/backup', { method: 'PUT', body: { auto: e.target.checked } }); toast(e.target.checked ? 'Kunlik zaxira yoqildi' : "Kunlik zaxira o'chirildi", 'ok'); }
+    try { await api('/admin/backup', { method: 'PUT', body: { auto: e.target.checked } }); toast(e.target.checked ? 'Avtomatik zaxira yoqildi' : "Avtomatik zaxira o'chirildi", 'ok'); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'err'); }
   };
   $('#bk-tg').onclick = async (e) => {

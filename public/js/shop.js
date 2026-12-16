@@ -402,8 +402,9 @@ async function startCheckout(kind) {
 }
 
 async function submitOrder(kind, d) {
+  d.reqId = d.reqId || newReqId();
   const items = cartItems().map((x) => ({ id: x.p.id, qty: x.qty }));
-  const r = await api('/orders', { method: 'POST', body: { items, kind, comment: G.comment, method: d.method, receipt: d.receipt, consent: kind === 'debt', promo: G.promo ? G.promo.code : undefined } });
+  const r = await api('/orders', { method: 'POST', safe: true, body: { reqId: d.reqId, items, kind, comment: G.comment, method: d.method, receipt: d.receipt, consent: kind === 'debt', promo: G.promo ? G.promo.code : undefined } });
   G.cart = {}; G.comment = ''; G.promo = null; saveCart();
   G.loadProducts().catch(() => {});
   doneSheet(`Buyurtma №${r.order.no} yuborildi`, kind === 'debt'
@@ -422,6 +423,7 @@ function doneSheet(title, text, then) {
 async function openPay({ title, amount, editable = false, max, onSubmit }) {
   let info;
   try { info = await api('/pay-info'); } catch (e) { return toast(e.message, 'err'); }
+  const reqId = newReqId();            // shu oynadagi qayta urinishlar bitta amal hisoblanadi
   let method = null, receipt = null, amt = amount;
   const c = G.cfg.contact;
   const s = openSheet(`${sheetTitle(esc(title))}
@@ -465,7 +467,7 @@ async function openPay({ title, amount, editable = false, max, onSubmit }) {
   rebind();
   $s('#send').onclick = async () => {
     const btn = $s('#send'); btn.classList.add('spin'); btn.disabled = true;
-    try { await onSubmit({ method, receipt, amount: amt }); s.close(); }
+    try { await onSubmit({ method, receipt, amount: amt, reqId }); s.close(); }
     catch (e) { toast(e.message, 'err'); btn.classList.remove('spin'); upd(); }
   };
 }

@@ -7,9 +7,12 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const COLS = ['users', 'products', 'orders', 'months', 'settings', 'reviews', 'promos'];
 const FILE_ID = /^[a-f0-9-]{36}$/;
+const DEL = '_del', LOCK = '_lock';      // xizmat yozuvlari: o'chirilganlar belgisi va serverlar o'rtasidagi qulf
+const LEASE = 25e3;                       // qulf egasi o'chib qolsa, shuncha vaqtdan keyin bo'shaydi
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const friendly = (msg) => Object.assign(new Error(msg), { friendly: true });
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
@@ -95,6 +98,8 @@ class SupabaseBackend {
     this.chain = Promise.resolve();
     this.failed = new Map();
     this.seq = 0;
+    this.ver = new Map();     // 'col|id' -> shu serverga ma'lum bo'lgan oxirgi versiya vaqti
+    this.seen = 0;            // bazada ko'rilgan eng yangi vaqt
   }
 
   headers(extra) {
@@ -180,11 +185,10 @@ class SupabaseBackend {
       await this.rest('GET', '/kv?select=id&limit=1', undefined, {}, 2);
       await this.rest('GET', '/files?select=id&limit=1', undefined, {}, 2);
       await this.ping(2);                                             // yozish huquqini ham tekshiradi
+      await this.rest('POST', '/kv?on_conflict=col,id', [{ col: LOCK, id: 'main', data: {}, updated_at: new Date(0).toISOString() }], { Prefer: 'resolution=ignore-duplicates,return=minimal' }, 2);
     } catch (e) { throw friendly(this.explain(e)); }
     // Bepul loyiha uzoq vaqt ishlatilmasa pauza bo'ladi — vaqti-vaqti bilan "tiriklik" belgisi yuboramiz
     setInterval(() => this.ping(1).catch(() => {}), 12 * 3600e3).unref();
-    // Yozish o'xshamay qolgan hujjatlarni qayta urinib yozadi
-    setInterval(() => { for (const [k, fn] of [...this.failed]) this._write(k, fn); }, 20e3).unref();
     process.once('SIGTERM', async () => { await Promise.race([this.chain, sleep(4000)]); process.exit(0); });
   }
   ping(tries = 1) {
@@ -195,14 +199,55 @@ class SupabaseBackend {
     const out = [];
     const size = 1000;
     for (let off = 0; ; off += size) {
-      const rows = await this.rest('GET', `/kv?col=eq.${encodeURIComponent(col)}&select=id,data&order=id.asc&limit=${size}&offset=${off}`);
-      for (const r of rows || []) out.push({ id: r.id, ...r.data });
+      const rows = await this.rest('GET', `/kv?col=eq.${encodeURIComponent(col)}&select=id,data,updated_at&order=id.asc&limit=${size}&offset=${off}`);
+      for (const r of rows || []) { out.push({ id: r.id, ...r.data }); this._mark(col, r.id, Date.parse(r.updated_at)); }
       if (!rows || rows.length < size) break;
     }
     return out;
   }
 
-  row(col, doc) { return { col, id: String(doc.id), data: doc, updated_at: new Date().toISOString() }; }
+  _mark(col, id, t) { this.ver.set(col + '|' + id, t); if (t > this.seen) this.seen = t; }
+  /** Vaqt doim oldinga yuradi — serverlar soati bir oz farq qilsa ham yangi yozuv eskisidan "yangi" bo'lib qoladi */
+  _stamp(col, id) { const t = Math.max(Date.now(), this.seen + 1); this._mark(col, id, t); return new Date(t).toISOString(); }
+  row(col, doc) { return { col, id: String(doc.id), data: doc, updated_at: this._stamp(col, String(doc.id)) }; }
+
+  /** Boshqa serverlar yozgan o'zgarishlar: [{ col, id, data | null }] (null — o'chirilgan) */
+  async changes() {
+    const since = new Date(Math.max(0, this.seen - 120e3)).toISOString();
+    const out = [], size = 1000;
+    for (let off = 0; ; off += size) {
+      const rows = await this.rest('GET', `/kv?col=in.(${[...COLS, DEL].join(',')})&updated_at=gte.${encodeURIComponent(since)}&select=col,id,data,updated_at&order=updated_at.asc,col.asc,id.asc&limit=${size}&offset=${off}`, undefined, {}, 2);
+      for (const r of rows || []) {
+        const t = Date.parse(r.updated_at);
+        let { col, id } = r;
+        const gone = col === DEL;
+        if (gone) { const i = id.indexOf('|'); col = id.slice(0, i); id = id.slice(i + 1); }
+        if (t <= (this.ver.get(col + '|' + id) || 0)) continue;             // bizda bor (yoki o'zimiz yozganmiz)
+        this._mark(col, id, t);
+        this.failed.delete(col + '\u0000' + id);          // boshqa server yangiroq yozgan — eskisini qayta yozmaymiz
+        out.push({ col, id, data: gone ? null : { id, ...r.data } });
+      }
+      if (!rows || rows.length < size) break;
+    }
+    return out;
+  }
+
+  /** Serverlar o'rtasidagi qulf: bir vaqtda faqat bitta server yozadi. Qaytaradi: bo'shatish funksiyasi */
+  async lock(waitMs = 35e3) {
+    const tok = crypto.randomUUID(), until = Date.now() + waitMs;
+    const patch = (filter, ms) => this.rest('PATCH', `/kv?col=eq.${LOCK}&id=eq.main&${filter}`, { data: { o: tok }, updated_at: new Date(ms).toISOString() }, { Prefer: 'return=representation' }, 2);
+    const mine = 'data->>o=eq.' + tok;
+    for (;;) {
+      // data->>o — so'rov bajarilib, javobi yo'qolib qolgan holat uchun (qayta urinishda o'zimiznikini taniymiz)
+      const free = `or=${encodeURIComponent(`(updated_at.lt."${new Date().toISOString()}",data->>o.eq.${tok})`)}`;
+      const rows = await patch(free, Date.now() + LEASE);
+      if (rows && rows.length) break;
+      if (Date.now() > until) throw new Error("qulf bo'shamadi");
+      await sleep(80 + Math.random() * 170);
+    }
+    const keep = setInterval(() => patch(mine, Date.now() + LEASE).catch(() => {}), 8e3);
+    return async () => { clearInterval(keep); await patch(mine, 0).catch((e) => console.error('qulf:', e.message)); };
+  }
 
   /** Yozuvlar ketma-ket bajariladi (eski ma'lumot yangisining ustidan yozilib ketmasligi uchun); xato bo'lsa keyinroq qayta uriladi */
   _write(key, fn) {
@@ -222,7 +267,10 @@ class SupabaseBackend {
       this._write(`${col}\u0000bulk${++this.seq}`, () => this.rest('POST', '/kv?on_conflict=col,id', part.map((d) => this.row(col, d)), SB_UPSERT))));
   }
   remove(col, id) {
-    return this._write(col + '\u0000' + id, () => this.rest('DELETE', `/kv?col=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(id)}`, undefined, { Prefer: 'return=minimal' }));
+    return this._write(col + '\u0000' + id, async () => {
+      await this.rest('DELETE', `/kv?col=eq.${encodeURIComponent(col)}&id=eq.${encodeURIComponent(id)}`, undefined, { Prefer: 'return=minimal' });
+      await this.rest('POST', '/kv?on_conflict=col,id', [{ col: DEL, id: col + '|' + id, data: {}, updated_at: this._stamp(col, id) }], SB_UPSERT);   // boshqa serverlar ham bilsin
+    });
   }
 
   async saveFile(id, buf, mime) {
@@ -290,7 +338,11 @@ class MongoBackend {
 
 /* ------------------------------------------------------------------ Store */
 class Store {
-  constructor() { this.m = {}; COLS.forEach((c) => (this.m[c] = new Map())); }
+  constructor() {
+    this.m = {}; COLS.forEach((c) => (this.m[c] = new Map()));
+    this.mutex = Promise.resolve(); this.writing = false; this.syncing = null; this.syncedAt = 0;
+    this.onSync = () => {};
+  }
   async init() {
     const sbU = env('SUPABASE_URL');
     const sbK = env('SUPABASE_KEY', 'SUPABASE_SERVICE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY');
@@ -311,6 +363,52 @@ class Store {
       this.m[c].clear();
       for (const d of await this.be.load(c)) this.m[c].set(String(d.id), d);
     }
+  }
+  /** Boshqa serverlardagi o'zgarishlarni xotiraga oladi */
+  async _pull() {
+    const ch = await this.be.changes();
+    for (const { col, id, data } of ch) {
+      if (!this.m[col]) continue;
+      if (data) this.m[col].set(String(id), data); else this.m[col].delete(String(id));
+    }
+    this.syncedAt = Date.now();
+    if (ch.length) this.onSync(ch);
+  }
+  /** O'qishdan oldin: ma'lumot maxAge dan eski bo'lsa yangilaydi. Yozuv ketayotganda tegmaydi (xotira allaqachon yangi). */
+  async sync(maxAge = 2000) {
+    if (!this.be || !this.be.changes || this.writing || Date.now() - this.syncedAt < maxAge) return;
+    if (!this.syncing) this.syncing = this._pull().finally(() => { this.syncing = null; });
+    await this.syncing;
+  }
+  /** Yozish navbati: avval shu server ichida, keyin serverlar o'rtasida; so'ng eng yangi holat olinadi. Qaytaradi: tugatish funksiyasi */
+  async begin() {
+    let free;
+    const prev = this.mutex;
+    this.mutex = new Promise((r) => (free = r));
+    await prev;
+    this.writing = true;
+    let unlock = null;
+    try {
+      if (this.syncing) await this.syncing.catch(() => {});
+      if (this.be && this.be.lock) { unlock = await this.be.lock(); await this._pull(); }
+    } catch (e) {
+      if (unlock) await unlock();
+      this.writing = false; free();
+      console.error('yozish navbati:', e.message);
+      throw Object.assign(new Error("Baza hozir band. Birozdan so'ng qayta urinib ko'ring."), { status: 503, code: 'busy' });
+    }
+    let done = false;
+    return async () => {
+      if (done) return;
+      done = true;
+      try { await this.drain(); if (unlock) await unlock(); } finally { this.writing = false; free(); }
+    };
+  }
+  async tx(fn) { const end = await this.begin(); try { return await fn(); } finally { await end(); } }
+  /** Yozish o'xshamay qolgan hujjatlarni navbat bilan (eng yangi holat olingach) qayta yozadi */
+  async retryFailed() {
+    if (!this.pendingWrites()) return;
+    await this.tx(() => { for (const [k, fn] of [...this.be.failed]) this.be._write(k, fn); });
   }
   list(c) { return [...this.m[c].values()]; }
   get(c, id) { return this.m[c].get(String(id)); }

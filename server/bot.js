@@ -69,26 +69,6 @@ function createBot(h) {
     if (!j.ok) throw new Error("sendPhoto: " + (j.description || r.status));
   }
 
-  /** Fayl yuborish (zaxira nusxa uchun) */
-  async function sendDocument(chat_id, buf, filename, caption, silent) {
-    const fd = new FormData();
-    fd.append("chat_id", String(chat_id));
-    fd.append("caption", String(caption || "").slice(0, 1000));
-    fd.append("parse_mode", "HTML");
-    if (silent) fd.append("disable_notification", "true");
-    fd.append("document", new Blob([buf], { type: "application/gzip" }), filename);
-    const r = await fetch(api + "sendDocument", { method: "POST", body: fd });
-    const j = await r.json().catch(() => ({}));
-    if (!j.ok) throw new Error("sendDocument: " + (j.description || r.status));
-  }
-  /** Adminga fayl (Telegram ulanmagan bo'lsa false qaytaradi) */
-  async function sendAdminDoc(buf, filename, caption, silent) {
-    const chat = enabled && h.adminChat();
-    if (!chat) return false;
-    await sendDocument(chat, buf, filename, caption, silent);
-    return true;
-  }
-
   const webAppKb = () =>
     publicUrl.startsWith("https://")
       ? {
@@ -247,9 +227,21 @@ function createBot(h) {
     return enabled && key === hookKey && secretHeader === hookSecret;
   }
 
-  async function start() {
+  /** Telegram xabarlari qaysi serverga kelishini belgilaydi */
+  const setHook = (base = process.env.RENDER_EXTERNAL_URL || publicUrl) =>
+    call("setWebhook", {
+      url: `${base.replace(/\/+$/, "")}/tg/${hookKey}`,
+      secret_token: hookSecret,
+      allowed_updates: ["message", "callback_query"],
+    });
+
+  async function start(primary = true) {
     if (!enabled) {
       console.log("Bot: BOT_TOKEN yo'q — bot o'chiq, veb-ilova ishlayveradi.");
+      return;
+    }
+    if (!primary) {
+      console.log("Bot: zaxira server — xabar yuboradi, webhook asosiy serverda.");
       return;
     }
     try {
@@ -269,11 +261,7 @@ function createBot(h) {
         });
       }
       if (publicUrl && process.env.BOT_MODE !== "polling") {
-        await call("setWebhook", {
-          url: `${publicUrl}/tg/${hookKey}`,
-          secret_token: hookSecret,
-          allowed_updates: ["message", "callback_query"],
-        });
+        await setHook();
         console.log("Bot: webhook ulandi ->", publicUrl);
       } else {
         await call("deleteWebhook", {}).catch(() => {});
@@ -311,7 +299,7 @@ function createBot(h) {
     checkHook,
     verifyInitData,
     notifyAdmin,
-    sendAdminDoc,
+    setHook,
     notifyUser,
     esc,
   };

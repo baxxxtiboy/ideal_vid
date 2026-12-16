@@ -62,7 +62,7 @@ function payDebt(o, note) {
   openPay({
     title: `№${o.no} — qarz to'lovi`, amount: max, editable: true, max,
     onSubmit: async (d) => {
-      await api(`/orders/${o.id}/pay`, { method: 'POST', body: { amount: d.amount, method: d.method, receipt: d.receipt, comment: note || '' } });
+      await api(`/orders/${o.id}/pay`, { method: 'POST', safe: true, body: { reqId: d.reqId, amount: d.amount, method: d.method, receipt: d.receipt, comment: note || '' } });
       doneSheet("To'lov yuborildi", "Chekingiz tekshirilmoqda. Tasdiqlangach qarzingiz kamayadi.", () => { if (G.tab === 'debt') viewDebt(); });
     }
   });

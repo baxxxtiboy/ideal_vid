@@ -10,8 +10,12 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const API = (location.port === '5500' || location.protocol === 'file:') ? 'http://localhost:3000' : '';
-const asset = (p) => (p && p.startsWith('/') ? API + p : p || '');
+/* Serverlar: avval sahifani bergan serverning o'zi (statik saytda — ro'yxatdagi birinchisi), keyin zaxiralar */
+const HOME = (location.port === '5500' || location.protocol === 'file:') ? 'http://localhost:3000' : window.SELF_SERVER ? location.origin : '';
+const SERVERS = [...new Set([HOME, ...(/^https?:\/\/(localhost|127\.|192\.168\.)/.test(HOME) && !window.SERVERS_TEST ? [] : window.GIV_SERVERS || [])])].filter(Boolean);
+let API = SERVERS[0] || '';
+try { const s = JSON.parse(sessionStorage.getItem('giv_srv') || 'null'); if (s && SERVERS.includes(s.url) && Date.now() - s.t < 10 * 60e3) API = s.url; } catch { /* */ }
+const asset = (p) => (p && p.startsWith('/api/') ? API + p : p && p.startsWith('/') && HOME ? HOME + p : p || '');
 
 const fmtNum = (n) => String(Math.round((+n + Number.EPSILON) * 100) / 100).replace('.', ',');
 const money = (n) => fmtNum(n) + '$';
@@ -35,17 +39,63 @@ function hap(kind = 'light') {
 }
 
 /* ---------- API ---------- */
+const newReqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+const NO_CONN = "Internet aloqasi yo'q yoki server javob bermayapti";
+
+/** Ishlayotgan serverni topadi: hammasidan so'raydi, birinchi javob bergani tanlanadi (uxlab yotgani ~50 soniyada uyg'onadi) */
+let switching = null;
+function switchServer(from, busy) {
+  if (API !== from) return Promise.resolve(true);       // boshqa so'rov allaqachon almashtirgan
+  if (switching) return switching;
+  const until = Date.now() + 75e3;
+  let stop = false;
+  const probe = async (url) => {
+    while (!stop && Date.now() < until) {
+      try {
+        const r = await fetch(url + '/healthz', { cache: 'no-store', signal: AbortSignal.timeout(Math.max(1000, until - Date.now())) });
+        const j = await r.json();
+        if (r.ok && j.ok && !j.busy) return url;
+      } catch { /* hali tayyor emas */ }
+      await wait(2000);
+    }
+    throw new Error('javob yo\'q');
+  };
+  const others = SERVERS.filter((u) => u !== from);
+  const note = setTimeout(() => toast("Boshqa serverga ulanmoqda, biroz kuting…"), 2500);
+  // ishlamay qolgan serverning o'zi ham tekshiriladi (shunchaki uxlab yotgan bo'lishi mumkin), lekin boshqalarga 1,5 soniya ustunlik beriladi
+  switching = Promise.any([...others.map(probe), wait(busy ? 8000 : 1500).then(() => probe(from))])
+    .then((url) => { API = url; try { sessionStorage.setItem('giv_srv', JSON.stringify({ url, t: Date.now() })); } catch { /* */ } return true; }, () => false)
+    .finally(() => { stop = true; clearTimeout(note); switching = null; });
+  return switching;
+}
+
+/** opt.safe — qayta yuborish xavfsiz (reqId bor yoki faqat o'qiydi) */
 async function api(path, opt = {}) {
-  let r;
-  try {
-    r = await fetch(API + '/api' + path, {
-      method: opt.method || 'GET',
-      headers: { 'Content-Type': 'application/json', ...(G.token ? { Authorization: 'Bearer ' + G.token } : {}) },
-      body: opt.body ? JSON.stringify(opt.body) : undefined
-    });
-  } catch { throw new Error("Internet aloqasi yo'q yoki server javob bermayapti"); }
-  let j = {};
-  try { j = await r.json(); } catch { /* bo'sh javob */ }
+  const method = opt.method || 'GET', multi = SERVERS.length > 1;
+  const canRetry = method === 'GET' || opt.safe;
+  let r, j;
+  for (let n = 0; ; n++) {
+    const base = API;
+    r = null; j = {};
+    try {
+      r = await fetch(base + '/api' + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(G.token ? { Authorization: 'Bearer ' + G.token } : {}) },
+        body: opt.body ? JSON.stringify(opt.body) : undefined,
+        signal: multi ? AbortSignal.timeout(method === 'GET' ? 9000 : 60000) : undefined
+      });
+      try { j = await r.json(); } catch { /* bo'sh javob */ }
+    } catch { /* aloqa yo'q yoki vaqt tugadi */ }
+    const refused = r && r.status === 503 && (j.code === 'busy' || j.code === 'boot');   // server so'rovni bajarmagan — bemalol qayta yuboriladi
+    const down = !r || r.status === 502 || r.status === 504 || (r.status === 503 && !j.error);
+    if (!refused && !down) break;
+    if (multi && n < 3 && (await switchServer(base, refused))) {
+      if (canRetry || refused) continue;
+      throw new Error("Aloqa uzilib qoldi. Amal bajarilgan-bajarilmaganini tekshirib, kerak bo'lsa qayta urining.");
+    }
+    if (!r || down) throw new Error(NO_CONN);
+    break;
+  }
   if (!r.ok) {
     if (r.status === 401 && j.code === 'auth' && G.token) { G.logout && G.logout(true); }
     throw Object.assign(new Error(j.error || 'Xatolik yuz berdi'), { status: r.status });

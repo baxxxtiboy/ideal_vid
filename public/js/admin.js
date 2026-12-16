@@ -289,7 +289,7 @@ async function aSettings() {
     <div class="sect">Qarz shartlari</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px"><label class="field"><span>Boshlang'ich %</span><div class="inp np"><input name="pc" inputmode="numeric" value="${c.debt.percent}"></div></label><label class="field"><span>Muddat (kun)</span><div class="inp np"><input name="dy" inputmode="numeric" value="${c.debt.days}"></div></label><label class="field"><span>Maks. qarz</span><div class="inp np"><input name="mx" inputmode="numeric" value="${c.debt.max}"></div></label></div>
     <label class="field"><span>Rozilik matni (chekboks)</span><textarea class="plain" name="txt" rows="4">${esc(c.debt.text)}</textarea></label>
     <button class="btn block" type="submit">${ic('save')} Saqlash</button></form>
-    <div class="sect" style="margin-top:22px">Server va zaxira nusxa</div><div id="sys"><div class="skel"></div></div>
+    <div class="sect" style="margin-top:22px">Serverlar</div><div id="sys"><div class="skel"></div></div>
     <button class="btn ghost block" style="margin-top:22px" id="lo">${ic('log-out')} Chiqish</button></div>`;
   $('#apw').onclick = changePassword;
   $('#lo').onclick = async () => { if (await confirmBox('Chiqish', 'Admin paneldan chiqasizmi?', 'Chiqish')) G.logout(); };
@@ -319,60 +319,34 @@ async function aSettings() {
   };
 }
 
-/* ---------- Server holati va zaxira nusxa (backup) ---------- */
+/* ---------- Serverlar holati ---------- */
 const upTxt = (s) => (s >= 86400 ? Math.floor(s / 86400) + ' kun ' : '') + Math.floor((s % 86400) / 3600) + ' soat ' + Math.floor((s % 3600) / 60) + ' daq';
 async function loadSystem() {
   const box = $('#sys');
   if (!box) return;
   let r;
   try { r = await api('/admin/system'); } catch (e) { box.innerHTML = `<p class="dim" style="font-size:13px">${esc(e.message)}</p>`; return; }
-  if (!$('#sys')) return;
-  const b = r.backup, c = r.counts;
+  if (!box.isConnected) return;
+  const c = r.counts;
+  const all = window.GIV_SERVERS || [], list = [...SERVERS].sort((x, y) => all.indexOf(x) - all.indexOf(y));   // raqamlar doim ro'yxatdagi tartibda
+  const host = (u) => esc(u.replace(/^https?:\/\//, ''));
   box.innerHTML = `<div class="info">
-      <div class="it">${ic('shield-check')}<div><small>Baza</small>${esc(r.db)} ${r.pendingWrites ? `<span class="warn">· ${r.pendingWrites} ta yozuv navbatda</span>` : '<span class="ok">· hammasi saqlangan ✓</span>'}</div></div>
-      <div class="it">${ic('clock')}<div><small>Server ishlayapti</small>${upTxt(r.up)} · ${r.memMb} MB xotira</div></div>
-      <div class="it">${ic('package')}<div><small>Ma'lumotlar</small>${c.users} mijoz · ${c.products} tovar · ${c.orders} buyurtma · ${c.reviews} fikr</div></div>
-      <div class="it">${ic('history')}<div><small>Oxirgi zaxira nusxa</small>${b.at ? fmtDT(b.at) : '<span class="warn">hali olinmagan</span>'}${!b.ok && b.err ? ` <span class="warn">· xato: ${esc(b.err)}</span>` : ''}</div></div></div>
-    <label class="chk" style="margin:12px 0"><input type="checkbox" id="bk-auto" ${b.auto ? 'checked' : ''}><span class="box">${ic('check')}</span><span class="t">Har 10 daqiqada avtomatik zaxira nusxa Telegramga yuborilsin (o'zgarish bo'lsa, ovozsiz)${r.telegram ? '' : ' <span class="warn">(Telegram ulanmagan)</span>'}</span></label>
-    <div class="acts"><button class="btn ghost" id="bk-tg">${ic('send')} Telegramga yuborish</button><button class="btn ghost" id="bk-dl">${ic('download')} Yuklab olish</button></div>
-    <button class="btn ghost block" style="margin-top:10px" id="bk-rs">${ic('upload')} Zaxiradan tiklash</button><input type="file" id="bk-file" accept=".gz,.json,application/gzip,application/json" hidden>
-    <p class="hint">Zaxiraga mijozlar, tovarlar, buyurtmalar, qarzlar, fikrlar, promo-kodlar va sozlamalar kiradi. Faylni Telegramda saqlab qo'ying — Supabase o'chib qolsa ham ma'lumot yo'qolmaydi.</p>`;
-  $('#bk-auto').onchange = async (e) => {
-    try { await api('/admin/backup', { method: 'PUT', body: { auto: e.target.checked } }); toast(e.target.checked ? 'Avtomatik zaxira yoqildi' : "Avtomatik zaxira o'chirildi", 'ok'); }
-    catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'err'); }
-  };
-  $('#bk-tg').onclick = async (e) => {
-    const btn = e.currentTarget; btn.classList.add('spin'); btn.disabled = true;
-    try { await api('/admin/backup/telegram', { method: 'POST' }); toast('Zaxira nusxa Telegramga yuborildi', 'ok'); loadSystem(); }
-    catch (err) { toast(err.message, 'err'); btn.classList.remove('spin'); btn.disabled = false; }
-  };
-  $('#bk-dl').onclick = async (e) => {
-    const btn = e.currentTarget; btn.classList.add('spin'); btn.disabled = true;
-    try {
-      const res = await fetch(API + '/api/admin/backup', { headers: { Authorization: 'Bearer ' + G.token } });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Yuklab bo\'lmadi');
-      const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'ideal-vit-zaxira.json.gz';
-      const url = URL.createObjectURL(await res.blob());
-      const a = Object.assign(document.createElement('a'), { href: url, download: name });
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast('Fayl yuklandi: ' + name, 'ok');
-    } catch (err) { toast(err.message + (window.Telegram?.WebApp?.initData ? ' — Telegram ichida «Telegramga yuborish»dan foydalaning' : ''), 'err'); }
-    btn.classList.remove('spin'); btn.disabled = false;
-  };
-  const inp = $('#bk-file');
-  $('#bk-rs').onclick = () => { inp.value = ''; inp.click(); };
-  inp.onchange = async () => {
-    const file = inp.files[0];
-    if (!file) return;
-    if (!(await confirmBox('Zaxiradan tiklash', `«${file.name}» faylidagi holatga qaytariladi. Hozirgi ma'lumotlar shu fayl bilan almashtiriladi (oldin joriy holat Telegramga zaxiralanadi). Davom etasizmi?`, 'Tiklash', true))) return;
-    const btn = $('#bk-rs'); btn.classList.add('spin'); btn.disabled = true;
-    try {
-      const res = await fetch(API + '/api/admin/restore', { method: 'POST', headers: { Authorization: 'Bearer ' + G.token, 'Content-Type': 'application/octet-stream' }, body: file });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || 'Tiklab bo\'lmadi');
-      toast(`Tiklandi: ${j.counts.users} mijoz, ${j.counts.products} tovar, ${j.counts.orders} buyurtma`, 'ok');
-      setTimeout(() => location.reload(), 1200);
-    } catch (err) { toast(err.message, 'err'); btn.classList.remove('spin'); btn.disabled = false; }
+      ${list.map((u, i) => `<div class="it">${ic(i ? 'shield-check' : 'store')}<div><small>${i + 1}-server${u === API ? ' · siz shundasiz' : ''}</small>${host(u)} <span class="dim" data-srv="${i}">${u === API ? '<span class="ok">· ishlayapti ✓</span>' : ''}</span></div></div>`).join('')}
+      <div class="it">${ic('clock')}<div><small>Shu server ishlayapti</small>${upTxt(r.up)} · ${r.memMb} MB xotira</div></div>
+      <div class="it">${ic('package')}<div><small>Baza: ${esc(r.db)}</small>${c.users} mijoz · ${c.products} tovar · ${c.orders} buyurtma${r.pendingWrites ? ` <span class="warn">· ${r.pendingWrites} ta yozuv navbatda</span>` : ''}</div></div></div>
+    ${SERVERS.length > 1 ? `<button class="btn ghost block" style="margin-top:10px" id="srv-ck">${ic('refresh-cw')} Serverlarni tekshirish</button><p class="hint">Uxlab yotgan bepul server uyg'onishi ~50 soniya oladi.</p>` : '<p class="hint">Hozircha bitta server ulangan.</p>'}`;
+  const b = $('#srv-ck');
+  if (b) b.onclick = async () => {
+    b.classList.add('spin'); b.disabled = true;
+    await Promise.all(list.map(async (u, i) => {
+      const el = $(`[data-srv="${i}"]`, box), t = Date.now();
+      el.textContent = '· tekshirilmoqda…';
+      try {
+        const j = await (await fetch(u + '/healthz', { cache: 'no-store', signal: AbortSignal.timeout(75e3) })).json();
+        el.innerHTML = j.ok ? `<span class="ok">· ishlayapti ✓ (${Date.now() - t} ms)${j.busy ? ' · band' : ''}</span>` : '<span class="warn">· baza ulanmagan</span>';
+      } catch { el.innerHTML = '<span class="warn">· javob bermayapti</span>'; }
+    }));
+    b.classList.remove('spin'); b.disabled = false;
   };
 }
 

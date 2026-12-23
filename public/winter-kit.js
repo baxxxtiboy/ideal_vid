@@ -92,7 +92,7 @@
       if (f.y > H + 5 || (PILE && f.o > .6 && land(f, py))) { flakes[i] = flake(true); continue; } // ba'zilari tushib qoladi, qolgani o'tib ketadi
       ctx.globalAlpha = f.o; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
     }
-    if (hold) { gather(hold); drawBall(hold); }
+    if (hold) { if (hold.long || hold.hist.length > 1) hold.a += hold.long ? 4 : 2; gather(hold); drawBall(hold); } // parchalar kam — ushlab turilsa qor o'zi ham yopishadi
     for (var q = balls.length - 1; q >= 0; q--) { // otilgan qorbo'lalar: og'irlik kuchi bilan uchib, ekrandan chiqib ketadi
       var b = balls[q]; b.vy += .5; b.vx *= .995; b.x += b.vx; b.y += b.vy;
       if (b.y - b.r > H || b.x + b.r < 0 || b.x - b.r > W) balls.splice(q, 1); else drawBall(b);
@@ -101,13 +101,14 @@
   }
   /* qorbo'la: barmoq yonidagi parchalar va yig'ilgan qor unga yopishadi */
   function gather(b) {
-    var reach = b.r + 12;
+    var reach = b.r + 12, pull = reach + 150;
     for (var i = 0; i < flakes.length; i++) {
-      var f = flakes[i], dx = f.x - b.x, dy = f.y - b.y;
-      if (dx * dx + dy * dy < reach * reach) { b.a += f.r * f.r * 1.5; flakes[i] = flake(true); }
+      var f = flakes[i], dx = f.x - b.x, dy = f.y - b.y, d2 = dx * dx + dy * dy;
+      if (d2 < reach * reach) { b.a += f.r * f.r * 5; flakes[i] = flake(true); }
+      else if (d2 < pull * pull) { f.x -= dx * .08; f.y -= dy * .08; } // yaqindagi parchalar barmoqqa tortiladi
     }
     for (var t = 0; t < targets.length; t++) {
-      var el = targets[t], bb = el._wkB, p = piles.get(el); if (!bb || !p || Math.abs(b.y - bb.top) > b.r + 10) continue;
+      var el = targets[t], bb = el._wkB, p = piles.get(el); if (!bb || !p || Math.abs(b.y - bb.top) > b.r + 28) continue;
       var c0 = Math.max(0, Math.floor((b.x - b.r - bb.left) / COL)), c1 = Math.min(p.h.length - 1, Math.floor((b.x + b.r - bb.left) / COL));
       for (var c = c0; c <= c1; c++) { b.a += p.h[c] * COL * .7; p.h[c] = 0; }
     }
@@ -123,34 +124,53 @@
   function onPile(x, y) { // nuqta biror element ustidagi qor qatlamidami
     for (var t = 0; t < targets.length; t++) {
       var bb = targets[t]._wkB, p = piles.get(targets[t]);
-      if (!bb || !p || x < bb.left || x > bb.right || y < bb.top - 22 || y > bb.top + 8) continue;
-      var c = Math.round((x - bb.left) / COL);
-      for (var k = -3; k <= 3; k++) if (p.h[c + k] > 1.5) return true;
+      if (!bb || !p || x < bb.left || x > bb.right || y < bb.top - 40 || y > bb.top + 28) continue;
+      for (var c = 0; c < p.h.length; c++) if (p.h[c] > .3) return true; // shu element ustida ozgina bo'lsa ham qor bor
     }
     return false;
   }
   function bindPlay() {
-    var moved = false;
+    var moved = false, wait = 0, pend = null;
+    function grab(e, x, y, r, long) {
+      hold = { x: x, y: y, a: r * r, r: r, vx: 0, vy: 0, hist: [], sx: x, sy: y, touch: e.pointerType !== 'mouse', long: long };
+      hold.hist.push([x, y, e.timeStamp]); moved = long;
+      if (long) { root.style.userSelect = root.style.webkitUserSelect = 'none'; if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) {} }
+    }
     document.addEventListener('pointerdown', function (e) {
-      if (!raf || !e.isPrimary || e.button > 0 || !onPile(e.clientX, e.clientY)) return;
-      hold = { x: e.clientX, y: e.clientY, a: 16, r: 4, vx: 0, vy: 0, hist: [] }; trail(hold, e); moved = false;
-      if (e.pointerType === 'mouse') e.preventDefault(); // matn belgilanmasin
+      if (!raf || !e.isPrimary || e.button > 0 || e.target.closest('.wk-bar')) return;
+      if (onPile(e.clientX, e.clientY)) { grab(e, e.clientX, e.clientY, 10, false); if (e.pointerType === 'mouse') e.preventDefault(); return; }
+      // qor yo'q joyda: barmoqni bosib tursangiz, tushayotgan qor unga yopishadi
+      if (e.target.closest('input,textarea,select,[contenteditable]')) return; // matn maydonida bosib turish — matn uchun
+      pend = { x: e.clientX, y: e.clientY }; clearTimeout(wait);
+      wait = setTimeout(function () { if (pend) { grab(e, pend.x, pend.y, 6, true); pend = null; } }, 350);
     }, true);
-    // qor ustida boshlangan teginish sahifani surmaydi va bosilmaydi
-    var stop = function (e) { if (hold && e.cancelable) e.preventDefault(); };
-    document.addEventListener('touchstart', stop, { passive: false, capture: true });
+    var stop = function (e) { if (hold && moved && e.cancelable) e.preventDefault(); };
     document.addEventListener('touchmove', stop, { passive: false, capture: true });
-    document.addEventListener('pointermove', function (e) { if (hold && e.isPrimary) { trail(hold, e); moved = true; } }, true);
+    document.addEventListener('contextmenu', function (e) { if (hold) e.preventDefault(); }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!e.isPrimary) return;
+      if (pend && Math.abs(e.clientX - pend.x) + Math.abs(e.clientY - pend.y) > 10) { pend = null; clearTimeout(wait); }
+      if (!hold) return;
+      if (!moved && hold.touch) { // qor ustida: tepaga-pastga — sahifa suriladi, yonga — qorbo'la
+        var dx = Math.abs(e.clientX - hold.sx), dy = Math.abs(e.clientY - hold.sy);
+        if (dx + dy < 10) return;
+        if (dy > dx) { hold = null; return; }
+      }
+      trail(hold, e); moved = true;
+    }, true);
     function drop(e) {
-      if (!hold || !e.isPrimary) return;
+      if (!e.isPrimary) return;
+      pend = null; clearTimeout(wait);
+      if (!hold) return;
       var h = hold.hist, a = h[0], z = h[h.length - 1], dt = Math.max(16, z[2] - a[2]);
       hold.vx = (z[0] - a[0]) / dt * 16; hold.vy = (z[1] - a[1]) / dt * 16; // silkitish tezligi bilan otiladi
-      if (hold.r > 5) balls.push(hold);
-      hold = null;
-      if (moved && e.pointerType === 'mouse') { // sichqoncha bilan sudralgandan keyingi "click" kartochkani ochmasin
+      if (moved) balls.push(hold);
+      if (hold.long) root.style.userSelect = root.style.webkitUserSelect = '';
+      if (moved) { // qorbo'ladan keyingi "click" kartochka yoki tugmani ochmasin
         var eat = function (c) { c.stopPropagation(); c.preventDefault(); };
-        addEventListener('click', eat, { capture: true, once: true }); setTimeout(function () { removeEventListener('click', eat, true); }, 50);
+        addEventListener('click', eat, { capture: true, once: true }); setTimeout(function () { removeEventListener('click', eat, true); }, 400);
       }
+      hold = null;
     }
     document.addEventListener('pointerup', drop, true); document.addEventListener('pointercancel', drop, true);
   }

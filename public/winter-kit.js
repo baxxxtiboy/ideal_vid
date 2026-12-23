@@ -2,7 +2,8 @@
    Ulash: <script>window.WK_I18N={ru:{"Asl matn":"Перевод"},en:{"Asl matn":"Translation"}}</script>
           <script src="winter-kit.js" defer></script>
    Sozlash (script tegida): data-lang="off" — sayt o'z tarjimasiga ega bo'lsa;
-   data-bottom="70px" — panelni pastki menyudan yuqoriga ko'tarish; data-top="10px" — panelni tepaga qo'yish. */
+   data-bottom="70px" — panelni pastki menyudan yuqoriga ko'tarish; data-top="10px" — panelni tepaga qo'yish;
+   data-right="10px" — panelni o'ngga qo'yish; data-pile=".card,header" — qor shu elementlar ustida yig'iladi. */
 (function () {
   if (window.__wk) return; window.__wk = 1;
   var me = document.currentScript || document.querySelector('script[src*="winter-kit"]');
@@ -16,12 +17,12 @@
   css.textContent =
     'html.wk-dark{filter:invert(.92) hue-rotate(180deg);background:#fff}' +
     'html.wk-dark img,html.wk-dark video,html.wk-dark canvas,html.wk-dark iframe,html.wk-dark svg image,html.wk-dark [data-wk-keep],html.wk-dark .wk-bar{filter:invert(1) hue-rotate(180deg)}' +
-    '#wk-snow{position:fixed;inset:0;pointer-events:none;z-index:2147483000}' +
-    '.wk-bar{position:fixed;left:10px;bottom:10px;z-index:2147483001;display:flex;gap:4px;padding:4px;border-radius:999px;' +
+    '#wk-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483000}' +
+    '.wk-bar{position:fixed;left:10px;bottom:10px;z-index:2147483001;display:flex;gap:2px;padding:3px;border-radius:999px;' +
     'background:rgba(20,24,33,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.16);font:600 12px/1 system-ui,sans-serif}' +
-    '.wk-bar button{all:unset;cursor:pointer;min-width:30px;height:30px;padding:0 6px;border-radius:999px;color:#fff;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center}' +
+    '.wk-bar button{all:unset;cursor:pointer;min-width:28px;height:28px;padding:0 5px;font-size:12px;border-radius:999px;color:#fff;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center}' +
     '.wk-bar button:hover{background:rgba(255,255,255,.14)}.wk-bar button:focus-visible{outline:2px solid #8ab4ff}' +
-    '.wk-bar button[aria-pressed="false"]{opacity:.5}';
+    '.wk-bar button[aria-pressed="false"]{opacity:.5}.wk-bar .wk-ico{font-size:16px}';
   document.head.appendChild(css);
 
   /* ---------- dark mode ---------- */
@@ -41,13 +42,49 @@
   function resize() { var r = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0); }
   function flake(top) { return { x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 1 + Math.random() * 2.6, s: (.4 + Math.random() * 1.1) * (reduce ? .45 : 1), d: Math.random() * 6.28, o: .45 + Math.random() * .5 }; }
   var frame = 0;
+  /* yig'ilish: data-pile elementlarining tepasiga tushgan parcha shu yerda qoladi (har 3px ustun uchun balandlik) */
+  var PILE = opt.pile, COL = 3, MAXH = 6, piles = new WeakMap(), targets = [];
+  function scan() { // ko'rinib turgan va ustini boshqa narsa yopmagan elementlar
+    targets = [];
+    var els = document.querySelectorAll(PILE);
+    for (var i = 0; i < els.length && targets.length < 60; i++) {
+      var el = els[i], b = el.getBoundingClientRect();
+      if (b.width < 24 || b.top < 2 || b.top > H - 4) continue;
+      var hit = document.elementFromPoint(b.left + b.width / 2, b.top + 2);
+      if (!hit || (hit !== el && !el.contains(hit))) continue;
+      if (!piles.has(el)) piles.set(el, { h: new Float32Array(Math.ceil(b.width / COL) + 1), rad: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 });
+      targets.push(el);
+    }
+  }
+  function land(f, py) {
+    for (var i = 0; i < targets.length; i++) {
+      var el = targets[i], b = el._wkB; if (!b || f.x < b.left || f.x > b.right) continue;
+      var p = piles.get(el), c = Math.floor((f.x - b.left) / COL), top = b.top - (p.h[c] || 0);
+      if (py < top && f.y >= top) {
+        var edge = Math.min(f.x - b.left, b.right - f.x), cap = Math.min(MAXH, edge < p.rad ? MAXH * edge / p.rad : MAXH); // burchak yumaloq — chetda kam
+        for (var k = -4; k <= 4; k++) { var j = c + k; if (j >= 0 && j < p.h.length) p.h[j] = Math.min(cap, p.h[j] + f.r * .6 * Math.exp(-k * k / 6)); }
+        return true;
+      }
+    }
+    return false;
+  }
+  function drawPiles() {
+    ctx.globalAlpha = .95;
+    for (var i = 0; i < targets.length; i++) {
+      var el = targets[i], b = el._wkB = el.getBoundingClientRect(), p = piles.get(el); if (!p) continue;
+      ctx.beginPath(); ctx.moveTo(b.left, b.top + 1);
+      for (var c = 0; c < p.h.length; c++) ctx.lineTo(Math.min(b.left + c * COL, b.right), b.top + 1 - p.h[c]);
+      ctx.lineTo(b.right, b.top + 1); ctx.closePath(); ctx.fill();
+    }
+  }
   function paintColor() { ctx.fillStyle = (bgDark() !== root.classList.contains('wk-dark')) ? '#fff' : '#9fb6d6'; }
   function tick() {
     if (++frame % 120 === 0) paintColor(); // sayt o'z temasini almashtirsa, qor rangi ham moslashadi
     ctx.clearRect(0, 0, W, H);
+    if (PILE) { if (frame % 30 === 1) scan(); drawPiles(); }
     for (var i = 0; i < flakes.length; i++) {
-      var f = flakes[i]; f.d += .01; f.y += f.s; f.x += Math.sin(f.d) * .45;
-      if (f.y > H + 5) flakes[i] = flake(true);
+      var f = flakes[i], py = f.y; f.d += .01; f.y += f.s; f.x += Math.sin(f.d) * .45;
+      if (f.y > H + 5 || (PILE && f.o > .6 && land(f, py))) { flakes[i] = flake(true); continue; } // ba'zilari tushib qoladi, qolgani o'tib ketadi
       ctx.globalAlpha = f.o; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
     }
     raf = requestAnimationFrame(tick);
@@ -61,6 +98,7 @@
     }
     if (!cv) return;
     cv.style.display = on ? '' : 'none';
+    if (!on) piles = new WeakMap();
     cancelAnimationFrame(raf); raf = 0;
     if (on) { paintColor(); tick(); }
   }
@@ -126,7 +164,7 @@
     var tb = btn('', 'Dark mode', function () { flip = !flip; set('flip', flip ? '1' : '0'); applyTheme(flip); paint(); if (cv && raf) snow(true); });
     var sOn = get('snow', '1') === '1';
     var sb = btn('❄', 'Qor', function () { sOn = !sOn; set('snow', sOn ? '1' : '0'); sb.setAttribute('aria-pressed', sOn); snow(sOn); });
-    sb.setAttribute('aria-pressed', sOn);
+    sb.setAttribute('aria-pressed', sOn); sb.classList.add('wk-ico'); tb.classList.add('wk-ico');
     function paint() { tb.textContent = (nativeDark !== flip) ? '☀' : '🌙'; }
     paint(); bar.appendChild(sb); if (!nativeDark && opt.theme !== 'off') bar.appendChild(tb); // data-theme="off": saytning o'z dark mode'i bor
     if (opt.lang !== 'off' && (DICT.ru || DICT.en)) {
@@ -137,6 +175,7 @@
     }
     if (opt.bottom) bar.style.bottom = opt.bottom; // pastki menyusi bor saytlar uchun
     if (opt.top) { bar.style.top = opt.top; bar.style.bottom = 'auto'; } // pastda joystik bo'lsa
+    if (opt.right) { bar.style.right = opt.right; bar.style.left = 'auto'; }
     document.body.appendChild(bar);
     snow(sOn);
   }

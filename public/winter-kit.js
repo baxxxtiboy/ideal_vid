@@ -112,7 +112,7 @@
       var c0 = Math.max(0, Math.floor((b.x - b.r - bb.left) / COL)), c1 = Math.min(p.h.length - 1, Math.floor((b.x + b.r - bb.left) / COL));
       for (var c = c0; c <= c1; c++) { b.a += p.h[c] * COL * .7; p.h[c] = 0; }
     }
-    b.r = Math.min(70, Math.sqrt(b.a));
+    b.r = Math.sqrt(b.a); // chegara yo'q — ushlab turgancha kattalashadi
   }
   function drawBall(b) {
     var g = ctx.createRadialGradient(b.x - b.r * .35, b.y - b.r * .4, b.r * .1, b.x, b.y, b.r);

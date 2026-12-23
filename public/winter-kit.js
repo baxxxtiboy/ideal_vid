@@ -26,10 +26,8 @@
     '.wk-menu{position:absolute;left:0;top:calc(100% + 8px);display:none;flex-direction:column;gap:10px;min-width:220px;padding:12px;border-radius:16px;background:rgba(20,24,33,.95);border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.4);color:#fff;font:500 13px/1.2 system-ui,sans-serif}' +
     '.wk-bar.wk-up .wk-menu{top:auto;bottom:calc(100% + 8px)}.wk-bar.wk-open .wk-menu{display:flex}' +
     '.wk-row{display:flex;align-items:center;justify-content:space-between;gap:10px}.wk-row input{flex:1;accent-color:#9fd0ff}' +
-    '.wk-menu button{background:rgba(255,255,255,.12);padding:0 12px!important}.wk-menu .wk-big{width:100%;height:38px!important;font-size:14px}' +
-    '#wk-snow.wk-play{pointer-events:auto;touch-action:none;cursor:grab}' +
-    '.wk-hint{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:2147483002;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:999px;background:rgba(20,24,33,.92);color:#fff;font:500 13px/1.25 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
-    '.wk-hint button{all:unset;cursor:pointer;flex:none;padding:8px 14px;border-radius:999px;background:#fff;color:#111;font-weight:700}';
+    '.wk-menu button{background:rgba(255,255,255,.12);padding:0 12px!important}' +
+    '';
   document.head.appendChild(css);
 
   /* ---------- dark mode ---------- */
@@ -122,17 +120,39 @@
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.283); ctx.fill(); ctx.fillStyle = keep;
   }
   function trail(b, e) { b.x = e.clientX; b.y = e.clientY; b.hist.push([b.x, b.y, e.timeStamp]); if (b.hist.length > 6) b.hist.shift(); }
+  function onPile(x, y) { // nuqta biror element ustidagi qor qatlamidami
+    for (var t = 0; t < targets.length; t++) {
+      var bb = targets[t]._wkB, p = piles.get(targets[t]);
+      if (!bb || !p || x < bb.left || x > bb.right || y < bb.top - 22 || y > bb.top + 8) continue;
+      var c = Math.round((x - bb.left) / COL);
+      for (var k = -3; k <= 3; k++) if (p.h[c + k] > 1.5) return true;
+    }
+    return false;
+  }
   function bindPlay() {
-    cv.addEventListener('pointerdown', function (e) { hold = { x: e.clientX, y: e.clientY, a: 16, r: 4, vx: 0, vy: 0, hist: [] }; trail(hold, e); try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
-    cv.addEventListener('pointermove', function (e) { if (hold) trail(hold, e); });
-    function drop() {
-      if (!hold) return;
+    var moved = false;
+    document.addEventListener('pointerdown', function (e) {
+      if (!raf || !e.isPrimary || e.button > 0 || !onPile(e.clientX, e.clientY)) return;
+      hold = { x: e.clientX, y: e.clientY, a: 16, r: 4, vx: 0, vy: 0, hist: [] }; trail(hold, e); moved = false;
+      if (e.pointerType === 'mouse') e.preventDefault(); // matn belgilanmasin
+    }, true);
+    // qor ustida boshlangan teginish sahifani surmaydi va bosilmaydi
+    var stop = function (e) { if (hold && e.cancelable) e.preventDefault(); };
+    document.addEventListener('touchstart', stop, { passive: false, capture: true });
+    document.addEventListener('touchmove', stop, { passive: false, capture: true });
+    document.addEventListener('pointermove', function (e) { if (hold && e.isPrimary) { trail(hold, e); moved = true; } }, true);
+    function drop(e) {
+      if (!hold || !e.isPrimary) return;
       var h = hold.hist, a = h[0], z = h[h.length - 1], dt = Math.max(16, z[2] - a[2]);
       hold.vx = (z[0] - a[0]) / dt * 16; hold.vy = (z[1] - a[1]) / dt * 16; // silkitish tezligi bilan otiladi
       if (hold.r > 5) balls.push(hold);
       hold = null;
+      if (moved && e.pointerType === 'mouse') { // sichqoncha bilan sudralgandan keyingi "click" kartochkani ochmasin
+        var eat = function (c) { c.stopPropagation(); c.preventDefault(); };
+        addEventListener('click', eat, { capture: true, once: true }); setTimeout(function () { removeEventListener('click', eat, true); }, 50);
+      }
     }
-    cv.addEventListener('pointerup', drop); cv.addEventListener('pointercancel', drop);
+    document.addEventListener('pointerup', drop, true); document.addEventListener('pointercancel', drop, true);
   }
   function snow(on) {
     if (on && !cv) {
@@ -144,7 +164,7 @@
     }
     if (!cv) return;
     cv.style.display = on ? '' : 'none';
-    if (!on) piles = new WeakMap();
+    if (!on) { piles = new WeakMap(); targets = []; }
     cancelAnimationFrame(raf); raf = 0;
     if (on) { paintColor(); tick(); }
   }
@@ -210,39 +230,31 @@
     var tb = btn('', 'Dark mode', function () { flip = !flip; set('flip', flip ? '1' : '0'); applyTheme(flip); paint(); if (cv && raf) snow(true); });
     var sOn = get('snow', '1') === '1';
     var T = {
-      uz: { m: 'Qor sozlamalari', snow: 'Qor', on: 'Yoqiq', off: "O'chiq", spd: 'Tezlik', ball: "⛄ Qorbo'la yasash", hint: "Qorni yig'ing va otib yuboring", stop: 'Tugatish' },
-      ru: { m: 'Настройки снега', snow: 'Снег', on: 'Вкл', off: 'Выкл', spd: 'Скорость', ball: '⛄ Слепить снежок', hint: 'Соберите снег и бросьте', stop: 'Готово' },
-      en: { m: 'Snow settings', snow: 'Snow', on: 'On', off: 'Off', spd: 'Speed', ball: '⛄ Make a snowball', hint: 'Gather snow, flick to throw', stop: 'Done' }
+      uz: { m: 'Qor sozlamalari', snow: 'Qor', on: 'Yoqiq', off: "O'chiq", spd: 'Tezlik' },
+      ru: { m: 'Настройки снега', snow: 'Снег', on: 'Вкл', off: 'Выкл', spd: 'Скорость' },
+      en: { m: 'Snow settings', snow: 'Snow', on: 'On', off: 'Off', spd: 'Speed' }
     };
     var t = function (k) { return (T[lang] || T.uz)[k]; };
-    function setSnow(v) { sOn = v; set('snow', v ? '1' : '0'); sb.setAttribute('aria-pressed', v); snow(v); if (!v) play(false); }
-    var hint = null;
-    function play(on) {
-      if (on && !sOn) setSnow(true);
-      if (cv) cv.classList.toggle('wk-play', on);
-      if (!on) hold = null;
-      if (on && !hint) {
-        hint = document.createElement('div'); hint.className = 'wk-hint';
-        hint.innerHTML = '<span></span><button type="button"></button>';
-        hint.firstChild.textContent = t('hint'); hint.lastChild.textContent = t('stop');
-        hint.lastChild.onclick = function () { play(false); };
-        document.body.appendChild(hint);
-      } else if (!on && hint) { hint.remove(); hint = null; }
-    }
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { play(false); bar.classList.remove('wk-open'); } });
+    function setSnow(v) { sOn = v; set('snow', v ? '1' : '0'); sb.setAttribute('aria-pressed', v); snow(v); if (!v) hold = null; }
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') bar.classList.remove('wk-open'); });
     var menu = document.createElement('div'); menu.className = 'wk-menu'; menu.setAttribute('role', 'dialog');
     function fill() { // har ochilganda — joriy til va holat bilan
       menu.setAttribute('aria-label', t('m'));
       menu.innerHTML = '<div class="wk-row"><span></span><button type="button" class="wk-s"></button></div>' +
-        '<div class="wk-row"><span></span><input type="range" min="0.3" max="3" step="0.1"><b></b></div><button type="button" class="wk-big"></button>';
-      var sp = menu.querySelectorAll('span'), sw = menu.querySelector('.wk-s'), rg = menu.querySelector('input'), val = menu.querySelector('b'), bb = menu.querySelector('.wk-big');
+        '<div class="wk-row"><span></span><input type="range" min="0.3" max="3" step="0.1"><b></b></div>';
+      var sp = menu.querySelectorAll('span'), sw = menu.querySelector('.wk-s'), rg = menu.querySelector('input'), val = menu.querySelector('b');
       sp[0].textContent = t('snow'); sw.textContent = sOn ? t('on') : t('off'); sw.setAttribute('aria-pressed', sOn);
       sw.onclick = function () { setSnow(!sOn); fill(); };
       sp[1].textContent = t('spd'); rg.value = SPD; rg.setAttribute('aria-label', t('spd')); val.textContent = SPD.toFixed(1) + '×';
       rg.oninput = function () { SPD = +rg.value; set('spd', SPD); val.textContent = SPD.toFixed(1) + '×'; };
-      bb.textContent = t('ball'); bb.onclick = function () { bar.classList.remove('wk-open'); play(true); };
     }
-    var sb = btn('❄', 'Qor', function (e) { e.stopPropagation(); fill(); bar.classList.toggle('wk-open'); });
+    var held = false, timer = 0;
+    function openMenu() { fill(); bar.classList.add('wk-open'); }
+    var sb = btn('❄', 'Qor — bosib turing: sozlamalar', function (e) { e.stopPropagation(); if (held) { held = false; return; } setSnow(!sOn); });
+    sb.addEventListener('pointerdown', function () { held = false; clearTimeout(timer); timer = setTimeout(function () { held = true; openMenu(); }, 450); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { sb.addEventListener(n, function () { clearTimeout(timer); }); });
+    sb.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(); var f = menu.querySelector('button'); if (f) f.focus(); } }); // klaviatura uchun
+    sb.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); held = true; openMenu(); }); // o'ng tugma / telefonda uzoq bosish
     sb.setAttribute('aria-pressed', sOn); sb.setAttribute('aria-haspopup', 'dialog'); sb.classList.add('wk-ico'); tb.classList.add('wk-ico');
     menu.addEventListener('click', function (e) { e.stopPropagation(); });
     document.addEventListener('click', function () { bar.classList.remove('wk-open'); });

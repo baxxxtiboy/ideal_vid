@@ -39,23 +39,6 @@ const DEFAULT_CONSENT =
 const DEFAULT_STOCK = 500;
 const LOW_STOCK = 10;     // shundan kam qolsa adminga botdan xabar boradi (sozlamada o'zgartiriladi)
 
-/** "Ish namunalari": public/img/ishlar papkasidagi rasm va videolar (fayl nomi = sarlavha) */
-const GALLERY_TITLES = {
-  'video-1': 'Ishimizdan lavha', 'video-2': 'Ishimizdan lavha', 'eshik-vitraj': 'Eshikka vitraj',
-  'kristall-plyonka': 'Kristall plyonka', 'riflyonka-shaffof': 'Riflyonka (shaffof)', 'riflyonka-gold': 'Riflyonka (gold)',
-  'riflyonka-kumush': 'Riflyonka (kumush)', 'plyonka-kulrang': 'Naqshli plyonka'
-};
-function readGallery() {
-  try {
-    const dir = path.join(__dirname, '..', 'public', 'img', 'ishlar');
-    const isVid = (f) => /\.(mp4|webm)$/i.test(f);
-    return fs.readdirSync(dir).filter((f) => /\.(webp|jpe?g|png|mp4|webm)$/i.test(f))
-      .sort((a, b) => (isVid(b) - isVid(a)) || a.localeCompare(b))
-      .map((f) => { const base = f.replace(/\.[^.]+$/, ''); return { type: isVid(f) ? 'video' : 'image', src: '/img/ishlar/' + f, title: GALLERY_TITLES[base] || base.replace(/[-_]/g, ' ') }; });
-  } catch { return []; }
-}
-const GALLERY = readGallery();
-
 /** Yangi katalog (2026-12): Gold va Xamilion bevilslar, matovka/mat blesk; hamma tovar 500 ta (dona yoki metr) */
 const KATALOG_V2 = 'katalog-2026-12';
 const NEW_PRODUCTS = [   // [id, nomi, o'lchami, narx $, birlik, bo'lim, rasm]
@@ -354,7 +337,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     botName: S.botName, regions: U.REGIONS, addressRequired: U.ADDRESS_REQUIRED, cats: CATS,
     debt: S.debt, contact: S.contact, usdRate: S.usdRate,
-    methods: Object.entries(METHODS).map(([id, label]) => ({ id, label })), hasBot: bot.enabled, gallery: GALLERY
+    methods: Object.entries(METHODS).map(([id, label]) => ({ id, label })), hasBot: bot.enabled
   });
 });
 

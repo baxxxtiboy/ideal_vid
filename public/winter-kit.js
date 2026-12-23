@@ -22,7 +22,14 @@
     'background:rgba(20,24,33,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.16);font:600 12px/1 system-ui,sans-serif}' +
     '.wk-bar button{all:unset;cursor:pointer;min-width:28px;height:28px;padding:0 5px;font-size:12px;border-radius:999px;color:#fff;text-align:center;box-sizing:border-box;display:flex;align-items:center;justify-content:center}' +
     '.wk-bar button:hover{background:rgba(255,255,255,.14)}.wk-bar button:focus-visible{outline:2px solid #8ab4ff}' +
-    '.wk-bar button[aria-pressed="false"]{opacity:.5}.wk-bar .wk-ico{font-size:16px}';
+    '.wk-bar button[aria-pressed="false"]{opacity:.5}.wk-bar .wk-ico{font-size:16px}' +
+    '.wk-menu{position:absolute;left:0;top:calc(100% + 8px);display:none;flex-direction:column;gap:10px;min-width:220px;padding:12px;border-radius:16px;background:rgba(20,24,33,.95);border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.4);color:#fff;font:500 13px/1.2 system-ui,sans-serif}' +
+    '.wk-bar.wk-up .wk-menu{top:auto;bottom:calc(100% + 8px)}.wk-bar.wk-open .wk-menu{display:flex}' +
+    '.wk-row{display:flex;align-items:center;justify-content:space-between;gap:10px}.wk-row input{flex:1;accent-color:#9fd0ff}' +
+    '.wk-menu button{background:rgba(255,255,255,.12);padding:0 12px!important}.wk-menu .wk-big{width:100%;height:38px!important;font-size:14px}' +
+    '#wk-snow.wk-play{pointer-events:auto;touch-action:none;cursor:grab}' +
+    '.wk-hint{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:2147483002;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:999px;background:rgba(20,24,33,.92);color:#fff;font:500 13px/1.25 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.35)}' +
+    '.wk-hint button{all:unset;cursor:pointer;flex:none;padding:8px 14px;border-radius:999px;background:#fff;color:#111;font-weight:700}';
   document.head.appendChild(css);
 
   /* ---------- dark mode ---------- */
@@ -41,7 +48,7 @@
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   function resize() { var r = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * r; cv.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0); }
   function flake(top) { return { x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 1 + Math.random() * 2.6, s: (.4 + Math.random() * 1.1) * (reduce ? .45 : 1), d: Math.random() * 6.28, o: .45 + Math.random() * .5 }; }
-  var frame = 0;
+  var frame = 0, SPD = Math.min(3, Math.max(.3, +get('spd', '1') || 1)), hold = null, balls = [];
   /* yig'ilish: data-pile elementlarining tepasiga tushgan parcha shu yerda qoladi (har 3px ustun uchun balandlik) */
   var PILE = opt.pile, COL = 3, MAXH = 6, piles = new WeakMap(), targets = [];
   function scan() { // ko'rinib turgan va ustini boshqa narsa yopmagan elementlar
@@ -50,7 +57,7 @@
     for (var i = 0; i < els.length && targets.length < 60; i++) {
       var el = els[i], b = el.getBoundingClientRect();
       if (b.width < 24 || b.top < 2 || b.top > H - 4) continue;
-      var hit = document.elementFromPoint(b.left + b.width / 2, b.top + 2);
+      var hit = document.elementsFromPoint(b.left + b.width / 2, b.top + 2).filter(function (e) { return e !== cv; })[0];
       if (!hit || (hit !== el && !el.contains(hit))) continue;
       if (!piles.has(el)) piles.set(el, { h: new Float32Array(Math.ceil(b.width / COL) + 1), rad: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 });
       targets.push(el);
@@ -83,11 +90,49 @@
     ctx.clearRect(0, 0, W, H);
     if (PILE) { if (frame % 30 === 1) scan(); drawPiles(); }
     for (var i = 0; i < flakes.length; i++) {
-      var f = flakes[i], py = f.y; f.d += .01; f.y += f.s; f.x += Math.sin(f.d) * .45;
+      var f = flakes[i], py = f.y; f.d += .01 * SPD; f.y += f.s * SPD; f.x += Math.sin(f.d) * .45 * Math.min(SPD, 2);
       if (f.y > H + 5 || (PILE && f.o > .6 && land(f, py))) { flakes[i] = flake(true); continue; } // ba'zilari tushib qoladi, qolgani o'tib ketadi
       ctx.globalAlpha = f.o; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
     }
+    if (hold) { gather(hold); drawBall(hold); }
+    for (var q = balls.length - 1; q >= 0; q--) { // otilgan qorbo'lalar: og'irlik kuchi bilan uchib, ekrandan chiqib ketadi
+      var b = balls[q]; b.vy += .5; b.vx *= .995; b.x += b.vx; b.y += b.vy;
+      if (b.y - b.r > H || b.x + b.r < 0 || b.x - b.r > W) balls.splice(q, 1); else drawBall(b);
+    }
     raf = requestAnimationFrame(tick);
+  }
+  /* qorbo'la: barmoq yonidagi parchalar va yig'ilgan qor unga yopishadi */
+  function gather(b) {
+    var reach = b.r + 12;
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i], dx = f.x - b.x, dy = f.y - b.y;
+      if (dx * dx + dy * dy < reach * reach) { b.a += f.r * f.r * 1.5; flakes[i] = flake(true); }
+    }
+    for (var t = 0; t < targets.length; t++) {
+      var el = targets[t], bb = el._wkB, p = piles.get(el); if (!bb || !p || Math.abs(b.y - bb.top) > b.r + 10) continue;
+      var c0 = Math.max(0, Math.floor((b.x - b.r - bb.left) / COL)), c1 = Math.min(p.h.length - 1, Math.floor((b.x + b.r - bb.left) / COL));
+      for (var c = c0; c <= c1; c++) { b.a += p.h[c] * COL * .7; p.h[c] = 0; }
+    }
+    b.r = Math.min(70, Math.sqrt(b.a));
+  }
+  function drawBall(b) {
+    var g = ctx.createRadialGradient(b.x - b.r * .35, b.y - b.r * .4, b.r * .1, b.x, b.y, b.r);
+    g.addColorStop(0, '#fff'); g.addColorStop(.7, '#e8f0fa'); g.addColorStop(1, '#b9cbe0');
+    var keep = ctx.fillStyle; ctx.globalAlpha = 1; ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.283); ctx.fill(); ctx.fillStyle = keep;
+  }
+  function trail(b, e) { b.x = e.clientX; b.y = e.clientY; b.hist.push([b.x, b.y, e.timeStamp]); if (b.hist.length > 6) b.hist.shift(); }
+  function bindPlay() {
+    cv.addEventListener('pointerdown', function (e) { hold = { x: e.clientX, y: e.clientY, a: 16, r: 4, vx: 0, vy: 0, hist: [] }; trail(hold, e); try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
+    cv.addEventListener('pointermove', function (e) { if (hold) trail(hold, e); });
+    function drop() {
+      if (!hold) return;
+      var h = hold.hist, a = h[0], z = h[h.length - 1], dt = Math.max(16, z[2] - a[2]);
+      hold.vx = (z[0] - a[0]) / dt * 16; hold.vy = (z[1] - a[1]) / dt * 16; // silkitish tezligi bilan otiladi
+      if (hold.r > 5) balls.push(hold);
+      hold = null;
+    }
+    cv.addEventListener('pointerup', drop); cv.addEventListener('pointercancel', drop);
   }
   function snow(on) {
     if (on && !cv) {
@@ -95,6 +140,7 @@
       document.body.appendChild(cv); ctx = cv.getContext('2d'); resize(); addEventListener('resize', resize);
       var n = Math.round(Math.min(90, W * H / 14000) * (reduce ? .5 : 1)); // harakat kamaytirilgan bo'lsa: kamroq va sekinroq
       for (var i = 0; i < n; i++) flakes.push(flake(false));
+      bindPlay();
     }
     if (!cv) return;
     cv.style.display = on ? '' : 'none';
@@ -163,8 +209,44 @@
     var flip = !nativeDark && opt.theme !== 'off' && get('flip', '0') === '1'; applyTheme(flip); // o'zi qorong'i saytga tugma kerak emas
     var tb = btn('', 'Dark mode', function () { flip = !flip; set('flip', flip ? '1' : '0'); applyTheme(flip); paint(); if (cv && raf) snow(true); });
     var sOn = get('snow', '1') === '1';
-    var sb = btn('❄', 'Qor', function () { sOn = !sOn; set('snow', sOn ? '1' : '0'); sb.setAttribute('aria-pressed', sOn); snow(sOn); });
-    sb.setAttribute('aria-pressed', sOn); sb.classList.add('wk-ico'); tb.classList.add('wk-ico');
+    var T = {
+      uz: { m: 'Qor sozlamalari', snow: 'Qor', on: 'Yoqiq', off: "O'chiq", spd: 'Tezlik', ball: "⛄ Qorbo'la yasash", hint: "Qorni yig'ing va otib yuboring", stop: 'Tugatish' },
+      ru: { m: 'Настройки снега', snow: 'Снег', on: 'Вкл', off: 'Выкл', spd: 'Скорость', ball: '⛄ Слепить снежок', hint: 'Соберите снег и бросьте', stop: 'Готово' },
+      en: { m: 'Snow settings', snow: 'Snow', on: 'On', off: 'Off', spd: 'Speed', ball: '⛄ Make a snowball', hint: 'Gather snow, flick to throw', stop: 'Done' }
+    };
+    var t = function (k) { return (T[lang] || T.uz)[k]; };
+    function setSnow(v) { sOn = v; set('snow', v ? '1' : '0'); sb.setAttribute('aria-pressed', v); snow(v); if (!v) play(false); }
+    var hint = null;
+    function play(on) {
+      if (on && !sOn) setSnow(true);
+      if (cv) cv.classList.toggle('wk-play', on);
+      if (!on) hold = null;
+      if (on && !hint) {
+        hint = document.createElement('div'); hint.className = 'wk-hint';
+        hint.innerHTML = '<span></span><button type="button"></button>';
+        hint.firstChild.textContent = t('hint'); hint.lastChild.textContent = t('stop');
+        hint.lastChild.onclick = function () { play(false); };
+        document.body.appendChild(hint);
+      } else if (!on && hint) { hint.remove(); hint = null; }
+    }
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { play(false); bar.classList.remove('wk-open'); } });
+    var menu = document.createElement('div'); menu.className = 'wk-menu'; menu.setAttribute('role', 'dialog');
+    function fill() { // har ochilganda — joriy til va holat bilan
+      menu.setAttribute('aria-label', t('m'));
+      menu.innerHTML = '<div class="wk-row"><span></span><button type="button" class="wk-s"></button></div>' +
+        '<div class="wk-row"><span></span><input type="range" min="0.3" max="3" step="0.1"><b></b></div><button type="button" class="wk-big"></button>';
+      var sp = menu.querySelectorAll('span'), sw = menu.querySelector('.wk-s'), rg = menu.querySelector('input'), val = menu.querySelector('b'), bb = menu.querySelector('.wk-big');
+      sp[0].textContent = t('snow'); sw.textContent = sOn ? t('on') : t('off'); sw.setAttribute('aria-pressed', sOn);
+      sw.onclick = function () { setSnow(!sOn); fill(); };
+      sp[1].textContent = t('spd'); rg.value = SPD; rg.setAttribute('aria-label', t('spd')); val.textContent = SPD.toFixed(1) + '×';
+      rg.oninput = function () { SPD = +rg.value; set('spd', SPD); val.textContent = SPD.toFixed(1) + '×'; };
+      bb.textContent = t('ball'); bb.onclick = function () { bar.classList.remove('wk-open'); play(true); };
+    }
+    var sb = btn('❄', 'Qor', function (e) { e.stopPropagation(); fill(); bar.classList.toggle('wk-open'); });
+    sb.setAttribute('aria-pressed', sOn); sb.setAttribute('aria-haspopup', 'dialog'); sb.classList.add('wk-ico'); tb.classList.add('wk-ico');
+    menu.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('click', function () { bar.classList.remove('wk-open'); });
+    bar.appendChild(menu);
     function paint() { tb.textContent = (nativeDark !== flip) ? '☀' : '🌙'; }
     paint(); bar.appendChild(sb); if (!nativeDark && opt.theme !== 'off') bar.appendChild(tb); // data-theme="off": saytning o'z dark mode'i bor
     if (opt.lang !== 'off' && (DICT.ru || DICT.en)) {
@@ -174,6 +256,7 @@
       var l = get('lang', 'uz'); lb.textContent = l.toUpperCase(); if (l !== 'uz') setLang(l);
     }
     if (opt.bottom) bar.style.bottom = opt.bottom; // pastki menyusi bor saytlar uchun
+    if (!opt.top) bar.classList.add('wk-up'); // panel pastda — menyu tepaga ochiladi
     if (opt.top) { bar.style.top = opt.top; bar.style.bottom = 'auto'; } // pastda joystik bo'lsa
     if (opt.right) { bar.style.right = opt.right; bar.style.left = 'auto'; }
     document.body.appendChild(bar);

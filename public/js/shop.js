@@ -156,29 +156,6 @@ async function shareProduct(p) {
   if (G.tg && G.tg.openTelegramLink) G.tg.openTelegramLink(tg); else window.open(tg, '_blank', 'noopener');
 }
 
-/* ---------- Ish namunalari (rasm va videolar) ---------- */
-const ishThumb = (x) => (x.type === 'video'
-  ? `<video muted playsinline preload="metadata" src="${esc(asset(x.src))}#t=0.5"></video><span class="pl">${ic('play')}</span>`
-  : `<img loading="lazy" alt="" src="${esc(asset(x.src))}">`);
-function galleryHtml() {
-  const g = G.cfg.gallery || [];
-  if (!g.length) return '';
-  return `<div class="ishlar"><div class="ish-h">${ic('sparkles')} Ish namunalari</div><div class="ish-row">${g.map((x, i) => `<button class="ish" data-g="${i}" aria-label="${esc(x.title)}">${ishThumb(x)}<small>${esc(x.title)}</small></button>`).join('')}</div></div>`;
-}
-function openGallery(i) {
-  const g = G.cfg.gallery || [];
-  const s = openSheet('', { cls: 'wide' });
-  const draw = () => {
-    const x = g[i];
-    s.el.innerHTML = `${sheetTitle(esc(x.title))}<div class="gal-big">${x.type === 'video'
-      ? `<video controls autoplay playsinline src="${esc(asset(x.src))}"></video>`
-      : `<img alt="${esc(x.title)}" src="${esc(asset(x.src))}">`}</div>
-      <div class="ish-row gal-th">${g.map((y, j) => `<button class="ish ${j === i ? 'on' : ''}" data-j="${j}">${ishThumb(y)}</button>`).join('')}</div>`;
-  };
-  draw();
-  s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-j]'); if (b) { i = +b.dataset.j; draw(); } });
-}
-
 /* ---------- Sotuv (katalog) ---------- */
 const catLabel = (id) => ((G.cfg.cats.find((c) => c.id === id) || {}).label || '');
 const CAT_ICON = { new: 'sparkles', all: 'layout-grid', fav: 'heart', bevils: 'gem', jilka: 'link-2', matovka: 'ruler', aksesuar: 'package' };
@@ -211,7 +188,7 @@ function filterProducts() {
 
 function viewShop() {
   const v = $('#view');
-  v.innerHTML = `${galleryHtml()}<div class="tools"><div class="search">${ic('search')}<input id="q" type="search" placeholder="Qidiruv: nomi yoki o'lchami…" value="${esc(G.q)}" autocomplete="off" enterkeyhint="search"><button class="clr" id="qclr" ${G.q ? '' : 'hidden'} aria-label="Tozalash">${ic('x')}</button></div>
+  v.innerHTML = `<div class="tools"><div class="search">${ic('search')}<input id="q" type="search" placeholder="Qidiruv: nomi yoki o'lchami…" value="${esc(G.q)}" autocomplete="off" enterkeyhint="search"><button class="clr" id="qclr" ${G.q ? '' : 'hidden'} aria-label="Tozalash">${ic('x')}</button></div>
     <div class="chips" id="chips">${shopCats().map((c) => `<button class="chip ${G.cat === c.id ? 'on' : ''}" data-c="${c.id}">${ic(CAT_ICON[c.id])}${esc(c.label)}</button>`).join('')}</div></div>
     <div class="count-line" id="cnt"></div><div class="grid" id="grid"></div>`;
   const grid = $('#grid');
@@ -239,8 +216,6 @@ function viewShop() {
     if (fb) { const on = toggleFav(card.dataset.id); fb.classList.toggle('on', on); if (G.cat === 'fav' && !on) draw(); return; }
     openProduct(card.dataset.id, () => { if (G.cat === 'fav') draw(); else $$('.card .fav', grid).forEach((b) => b.classList.toggle('on', G.fav.has(b.closest('.card').dataset.id))); });
   };
-  const ish = $('.ishlar', v);
-  if (ish) ish.onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) openGallery(+b.dataset.g); };
 }
 
 function openProduct(id, onClose) {

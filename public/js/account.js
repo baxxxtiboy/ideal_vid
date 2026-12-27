@@ -85,19 +85,25 @@ function openOrder(o) {
     ${o.discount ? `<div class="kvs" style="margin-top:12px"><div><span>Promo-kod ${esc(o.discount.code)} (−${o.discount.percent}%)</span><b class="ok">−${money(o.discount.amount)}</b></div><div><span>Jami to'lov</span><b class="gold">${money(o.total)}</b></div></div>` : ''}
     ${o.comment ? `<div class="kvs" style="margin-top:12px"><div><span>Izoh</span><b>${esc(o.comment)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div></div>${dueHtml(o)}` : ''}
-    ${o.status === 'accepted' ? `<label class="upl" id="recv" style="margin-top:12px">${ic('camera')}<b>Yukni oldim — rasmga olib yuboring</b><small>Yuk qo'lingizga tekkach bosing</small><input type="file" accept="image/*" capture="environment" id="rfile"></label>` : ''}
+    ${o.status === 'accepted' && o.taxiAt ? `<button class="btn block" id="recv" style="margin-top:12px">${ic('camera')} Qabul qildim</button>` : ''}
     ${o.recvPhoto ? `<div class="sect">Qabul qilingan yuk</div><img class="chek" style="width:120px;height:auto" data-lb="${esc(asset(o.recvPhoto))}" src="${esc(asset(o.recvPhoto))}" alt="yuk">` : ''}
     <div class="sect">To'lovlar</div>${paymentsHtml(o)}
     <button class="btn ghost block" style="margin-top:16px" id="again">${ic('rotate-ccw')} Qayta buyurtma</button>`, { cls: 'wide' });
   s.el.onclick = (e) => { const i = e.target.closest('[data-lb]'); if (i) lightbox(i.dataset.lb); };
-  const rf = $('#rfile', s.el);
-  if (rf) rf.onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const box = $('#recv', s.el); box.classList.add('spin');
-    try {
-      const r = await api(`/orders/${o.id}/received`, { method: 'POST', body: { photo: await readImage(f, 1280, 0.8) } });
-      hap('ok'); toast('Rahmat! Yuk qabul qilindi', 'ok'); s.close(); openOrder(r.order);
-    } catch (err) { toast(err.message, 'err'); box.classList.remove('spin'); }
+  const rb = $('#recv', s.el);
+  if (rb) rb.onclick = () => {
+    // rasm yuborilmaguncha bu oyna yopilmaydi (X yo'q, fon bosilsa ham yopilmaydi)
+    const c = openSheet(`${sheetTitle(`№${o.no} — yukni qabul qilish`, false)}
+      <p class="muted" style="margin:0 0 14px;font-size:13.5px">Yukni rasmga oling — rasm yuborilgach buyurtma yakunlanadi.</p>
+      <label class="upl" id="cupl">${ic('camera')}<b>Rasmga olish</b><small>Majburiy</small><input type="file" accept="image/*" capture="environment" id="cfile"></label>`, { locked: true });
+    $('#cfile', c.el).onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const box = $('#cupl', c.el); box.classList.add('spin');
+      try {
+        const r = await api(`/orders/${o.id}/received`, { method: 'POST', body: { photo: await readImage(f, 1280, 0.8) } });
+        hap('ok'); toast('Rahmat! Yuk qabul qilindi', 'ok'); c.close(); s.close(); openOrder(r.order);
+      } catch (err) { toast(err.message, 'err'); box.classList.remove('spin'); e.target.value = ''; }
+    };
   };
   $('#again', s.el).onclick = async () => {
     try { await G.loadProducts(); } catch (e) { return toast(e.message, 'err'); }

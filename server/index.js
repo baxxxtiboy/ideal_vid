@@ -142,7 +142,7 @@ function orderOut(o, admin = false) {
   const out = {
     id: o.id, no: o.no, createdAt: o.createdAt, acceptedAt: o.acceptedAt || null, status: o.status, kind: o.kind,
     total: o.total, paid: paidOf(o), owed: owedOf(o), comment: o.comment || '', items: o.items,
-    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, taxiAt: o.taxiAt || null, deliveredAt: o.deliveredAt || null, recvPhoto: fileUrl(o.recvPhoto),
+    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, taxiAt: o.taxiAt || null, byTaxi: !U.ADDRESS_REQUIRED.includes(o.userSnap.region), deliveredAt: o.deliveredAt || null, recvPhoto: fileUrl(o.recvPhoto),
     debt: o.debt || null,
     payments: o.payments.map((p) => ({
       id: p.id, amount: p.amount, method: p.method, purpose: p.purpose, status: p.status, at: p.at,
@@ -226,9 +226,7 @@ async function decidePayment(orderId, payId, action) {
       msg = o.kind === 'debt'
         ? `✅ <b>Buyurtma №${o.no} qabul qilindi!</b>\nBoshlang'ich to'lov tasdiqlandi. Qolgan qarz: <b>${U.money(owed)}</b> (muddat: ${S.debt.days} kun).`
         : `✅ <b>Buyurtma №${o.no} qabul qilindi!</b>\nTo'lovingiz tasdiqlandi. Rahmat!`;
-      msg += U.ADDRESS_REQUIRED.includes(o.userSnap.region)
-        ? `\n🚚 <b>Yukingiz yo'lda.</b> Qo'lingizga tekkach, ilovada rasmga olib yuboring.`
-        : `\n🚚 <b>Yukingiz yo'lda.</b> Taksiga chiqarganimizda xabar beramiz.`;
+      msg += `\nTayyorlab yuborganimizda xabar beramiz.`;
     } else {
       msg = owed > 0.004
         ? `✅ To'lov tasdiqlandi: ${U.money(p.amount)}.\n№${o.no} bo'yicha qolgan qarz: <b>${U.money(owed)}</b>`
@@ -587,7 +585,7 @@ app.post('/api/orders/:id/received', auth(), wrap(async (req, res) => {
   limit(req, 'recv', 20);
   const o = store.get('orders', req.params.id), b = req.body || {};
   if (!o || o.userId !== req.user.id) throw bad('Buyurtma topilmadi', 404);
-  if (o.status !== 'accepted') throw bad("Bu buyurtma hali yo'lda emas yoki allaqachon topshirilgan");
+  if (o.status !== 'accepted' || !o.taxiAt) throw bad("Bu buyurtma hali yuborilmagan yoki allaqachon qabul qilingan");
   parseImage(b.photo);
   o.recvPhoto = await saveImage(b.photo);
   o.status = 'delivered'; o.deliveredAt = now();
@@ -658,11 +656,12 @@ admin.post('/orders/:id/delivered', wrap(async (req, res) => {
 admin.post('/orders/:id/taxi', wrap(async (req, res) => {
   const o = store.get('orders', req.params.id);
   if (!o) throw bad('Buyurtma topilmadi', 404);
-  if (o.status !== 'accepted' || o.taxiAt) throw bad("Faqat qabul qilingan buyurtmani taksiga chiqarish mumkin");
+  if (o.status !== 'accepted' || o.taxiAt) throw bad("Faqat qabul qilingan buyurtmani yuborish mumkin");
   o.taxiAt = now();
   await store.put('orders', o);
   const u = store.get('users', o.userId);
-  if (u && u.tgId) bot.notifyUser(u.tgId, `🚕 <b>Yukingiz taksida bormoqda!</b> (buyurtma №${o.no})\nQo'lingizga tekkach, ilovada rasmga olib yuboring.`);
+  const yol = U.ADDRESS_REQUIRED.includes(o.userSnap.region) ? "🚚 <b>Yukingiz yo'lda!</b>" : '🚕 <b>Yukingiz taksida bormoqda!</b>';
+  if (u && u.tgId) bot.notifyUser(u.tgId, `${yol} (buyurtma №${o.no})\nQo'lingizga tekkach, ilovada «Qabul qildim» ni bosib, rasmga olib tasdiqlang.`);
   res.json({ order: orderOut(o, true) });
 }));
 

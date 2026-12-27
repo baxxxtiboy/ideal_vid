@@ -116,7 +116,7 @@ function toast(msg, type = 'info') {
 
 /* ---------- Pastdan chiquvchi oyna ---------- */
 let sheetCount = 0;
-function openSheet(html, { cls = '', onClose } = {}) {
+function openSheet(html, { cls = '', onClose, locked = false } = {}) {
   const back = document.createElement('div');
   back.className = 'sheet-back';
   back.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true"><div class="sheet-grab"></div><div class="sheet-body">${html}</div></div>`;
@@ -135,8 +135,10 @@ function openSheet(html, { cls = '', onClose } = {}) {
       if (onClose) onClose(res);
     }
   };
-  back.addEventListener('mousedown', (e) => { if (e.target === back) s.close(); });
-  back.addEventListener('touchstart', (e) => { if (e.target === back) s.close(); }, { passive: true });
+  if (!locked) {   // locked: faqat kod o'zi yopadi (masalan, rasm yuborilguncha)
+    back.addEventListener('mousedown', (e) => { if (e.target === back) s.close(); });
+    back.addEventListener('touchstart', (e) => { if (e.target === back) s.close(); }, { passive: true });
+  }
   s.el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) s.close(); });
   return s;
 }
@@ -212,13 +214,14 @@ const initial = (n) => esc((n || '?').trim().charAt(0).toUpperCase());
 const STATUS = {
   pending: ['wt', 'Tekshirilmoqda'], accepted: ['ok', 'Qabul qilindi'], delivered: ['ok', 'Topshirildi'], rejected: ['er', 'Rad etildi']
 };
-const stChip = (o) => { const s = o.status === 'accepted' ? (o.taxiAt ? ['gd', 'Yukingiz taksida bormoqda'] : o.prepAt ? ['gd', 'Tayyorlanmoqda'] : ['ok', "Yukingiz yo'lda"]) : STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
+const stChip = (o) => { const s = o.status === 'accepted' ? (o.taxiAt ? ['gd', o.byTaxi ? 'Yukingiz taksida bormoqda' : "Yukingiz yo'lda"] : o.prepAt ? ['gd', 'Tayyorlanmoqda'] : ['ok', 'Qabul qilindi']) : STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
 /** Yulduzcha baho: 4.5 -> ★★★★★ (yaxlitlanadi) */
 const starsHtml = (v, cls = '') => `<span class="stars ${cls}" aria-label="${fmtNum(v)} / 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= Math.round(v) ? 'on' : ''}">★</i>`).join('')}</span>`;
 /** Buyurtma bosqichlari: yuborildi → qabul qilindi → tayyorlanmoqda → topshirildi */
 function stagesHtml(o) {
   if (o.status === 'rejected') return '';
-  const st = [['Yuborildi', o.createdAt], ['Qabul qilindi', o.acceptedAt], ['Tayyorlanmoqda', o.prepAt], ...(o.taxiAt ? [['Taksida', o.taxiAt]] : []), ['Topshirildi', o.deliveredAt || (o.status === 'delivered' ? 1 : 0)]];
+  // oxirgi "Qabul qilindi" — mijoz yukni rasmga olib tasdiqlaganda
+  const st = [['Qabul qilindi', o.acceptedAt], ['Tayyorlanmoqda', o.prepAt], ['Yuborildi', o.taxiAt], ['Qabul qilindi', o.deliveredAt || (o.status === 'delivered' ? 1 : 0)]];
   return `<div class="stages">${st.map(([l, t]) => `<div class="stg ${t ? 'on' : ''}"><i></i><b>${l}</b><small>${t > 1 ? fmtDT(t) : ''}</small></div>`).join('')}</div>`;
 }
 const kindChip = (o) => {

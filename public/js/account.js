@@ -85,9 +85,20 @@ function openOrder(o) {
     ${o.discount ? `<div class="kvs" style="margin-top:12px"><div><span>Promo-kod ${esc(o.discount.code)} (−${o.discount.percent}%)</span><b class="ok">−${money(o.discount.amount)}</b></div><div><span>Jami to'lov</span><b class="gold">${money(o.total)}</b></div></div>` : ''}
     ${o.comment ? `<div class="kvs" style="margin-top:12px"><div><span>Izoh</span><b>${esc(o.comment)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div></div>${dueHtml(o)}` : ''}
+    ${o.status === 'accepted' ? `<label class="upl" id="recv" style="margin-top:12px">${ic('camera')}<b>Yukni oldim — rasmga olib yuboring</b><small>Yuk qo'lingizga tekkach bosing</small><input type="file" accept="image/*" capture="environment" id="rfile"></label>` : ''}
+    ${o.recvPhoto ? `<div class="sect">Qabul qilingan yuk</div><img class="chek" style="width:120px;height:auto" data-lb="${esc(asset(o.recvPhoto))}" src="${esc(asset(o.recvPhoto))}" alt="yuk">` : ''}
     <div class="sect">To'lovlar</div>${paymentsHtml(o)}
     <button class="btn ghost block" style="margin-top:16px" id="again">${ic('rotate-ccw')} Qayta buyurtma</button>`, { cls: 'wide' });
   s.el.onclick = (e) => { const i = e.target.closest('[data-lb]'); if (i) lightbox(i.dataset.lb); };
+  const rf = $('#rfile', s.el);
+  if (rf) rf.onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const box = $('#recv', s.el); box.classList.add('spin');
+    try {
+      const r = await api(`/orders/${o.id}/received`, { method: 'POST', body: { photo: await readImage(f, 1280, 0.8) } });
+      hap('ok'); toast('Rahmat! Yuk qabul qilindi', 'ok'); s.close(); openOrder(r.order);
+    } catch (err) { toast(err.message, 'err'); box.classList.remove('spin'); }
+  };
   $('#again', s.el).onclick = async () => {
     try { await G.loadProducts(); } catch (e) { return toast(e.message, 'err'); }
     let added = 0, miss = 0;
@@ -114,6 +125,7 @@ async function viewProfile() {
     <div class="info"><div class="it">${ic('phone')}<div><small>Telefon</small>${esc(phoneShow(u.phone))}</div></div>
       <div class="it">${ic('map-pin')}<div><small>Viloyat</small>${esc(u.region)}</div></div>
       ${u.address ? `<div class="it">${ic('store')}<div><small>Manzil</small>${esc(u.address)}</div></div>` : ''}
+      ${u.loc ? `<div class="it">${ic('map-pin')}<div><small>Lokatsiya</small>${mapLink(u.loc)}</div></div>` : ''}
       <div class="it">${ic('calendar')}<div><small>Ro'yxatdan o'tgan</small>${fmtD(u.createdAt)}</div></div></div>
     <div class="row" style="margin-top:12px"><button class="btn ghost sm sp" id="ed">${ic('pencil')} Ma'lumotlarni o'zgartirish</button><button class="btn ghost sm" id="pw">${ic('lock')} Parol</button></div>
     <div class="sect">Buyurtmalar tarixi</div><div id="hist"><div class="skel"></div></div>

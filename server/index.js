@@ -99,8 +99,16 @@ setInterval(() => { const t = now(); for (const [k, v] of rl) if (!v.some((x) =>
 const findUser = (username) => store.list('users').find((u) => u.username.toLowerCase() === String(username).toLowerCase());
 const userOut = (u) => ({
   id: u.id, username: u.username, name: u.name, phone: u.phone, region: u.region, address: u.address || '',
-  role: u.role, avatar: fileUrl(u.avatar), createdAt: u.createdAt
+  role: u.role, avatar: fileUrl(u.avatar), createdAt: u.createdAt, loc: u.loc || null
 });
+/** Lokatsiya: { lat, lng, kind: 'uy' | 'ish' } yoki null */
+function parseLoc(v) {
+  if (!v) return null;
+  const lat = Number(v.lat), lng = Number(v.lng);
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180) || (!lat && !lng)) throw bad("Lokatsiya noto'g'ri");
+  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, kind: v.kind === 'ish' ? 'ish' : 'uy' };
+}
+const mapUrl = (l) => (l ? `https://maps.google.com/?q=${l.lat},${l.lng}` : '');
 const productOut = (p, R) => ({
   id: p.id, name: p.name, size: p.size, price: p.price, stock: p.stock, unit: p.unit, cat: p.cat, isNew: !!p.isNew, img: p.img,
   rating: (R && R[p.id]) || null
@@ -134,7 +142,7 @@ function orderOut(o, admin = false) {
   const out = {
     id: o.id, no: o.no, createdAt: o.createdAt, acceptedAt: o.acceptedAt || null, status: o.status, kind: o.kind,
     total: o.total, paid: paidOf(o), owed: owedOf(o), comment: o.comment || '', items: o.items,
-    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, deliveredAt: o.deliveredAt || null,
+    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, taxiAt: o.taxiAt || null, deliveredAt: o.deliveredAt || null, recvPhoto: fileUrl(o.recvPhoto),
     debt: o.debt || null,
     payments: o.payments.map((p) => ({
       id: p.id, amount: p.amount, method: p.method, purpose: p.purpose, status: p.status, at: p.at,
@@ -218,6 +226,9 @@ async function decidePayment(orderId, payId, action) {
       msg = o.kind === 'debt'
         ? `✅ <b>Buyurtma №${o.no} qabul qilindi!</b>\nBoshlang'ich to'lov tasdiqlandi. Qolgan qarz: <b>${U.money(owed)}</b> (muddat: ${S.debt.days} kun).`
         : `✅ <b>Buyurtma №${o.no} qabul qilindi!</b>\nTo'lovingiz tasdiqlandi. Rahmat!`;
+      msg += U.ADDRESS_REQUIRED.includes(o.userSnap.region)
+        ? `\n🚚 <b>Yukingiz yo'lda.</b> Qo'lingizga tekkach, ilovada rasmga olib yuboring.`
+        : `\n🚚 <b>Yukingiz yo'lda.</b> Taksiga chiqarganimizda xabar beramiz.`;
     } else {
       msg = owed > 0.004
         ? `✅ To'lov tasdiqlandi: ${U.money(p.amount)}.\n№${o.no} bo'yicha qolgan qarz: <b>${U.money(owed)}</b>`
@@ -256,7 +267,7 @@ async function notifyPayment(o, p, title) {
   const lines = o.items.slice(0, 12).map((i) => `• ${bot.esc(i.name)} × ${i.qty} ${unitLabel(i.unit)} = ${U.money(i.sum)}`);
   if (o.items.length > 12) lines.push(`…va yana ${o.items.length - 12} ta`);
   const text =
-    `${title}\n👤 ${bot.esc(x.name)} (@${bot.esc(x.username)})\n📞 ${bot.esc(x.phone)}\n📍 ${bot.esc(x.region)}${x.address ? ', ' + bot.esc(x.address) : ''}\n\n` +
+    `${title}\n👤 ${bot.esc(x.name)} (@${bot.esc(x.username)})\n📞 ${bot.esc(x.phone)}\n📍 ${bot.esc(x.region)}${x.address ? ', ' + bot.esc(x.address) : ''}${x.loc ? `\n🗺 <a href="${mapUrl(x.loc)}">Lokatsiya (${x.loc.kind === 'ish' ? 'ishxona' : 'uy'})</a>` : ''}\n\n` +
     lines.join('\n') +
     `\n\n🧾 Buyurtma jami: <b>${U.money(o.total)}</b>\n💳 ${p.purpose === 'full' ? "To'liq to'lov" : p.purpose === 'down' ? `Qarzga — boshlang'ich ${o.debt.percent}%` : "Qarz to'lovi"}: <b>${U.money(p.amount)}</b> (${METHODS[p.method] || p.method})` +
     (o.comment ? `\n💬 ${bot.esc(o.comment)}` : '') + (p.note ? `\n💬 ${bot.esc(p.note)}` : '');
@@ -361,9 +372,11 @@ app.post('/api/register', wrap(async (req, res) => {
   if (!U.REGIONS.includes(region)) throw bad('Viloyatni tanlang');
   const address = str(b.address, 200);
   if (U.ADDRESS_REQUIRED.includes(region) && address.length < 5) throw bad('Toshkent uchun aniq manzilni kiriting');
+  const loc = parseLoc(b.loc);
+  if (U.ADDRESS_REQUIRED.includes(region) && !loc) throw bad("Toshkent uchun uy yoki ishxona lokatsiyasini yuboring");
   if (findUser(username)) throw bad('Bu akkaunt nomi band, boshqasini tanlang');
   const u = {
-    id: U.uid(), username, name, phone, region, address, role: 'user', pass: await U.hashPassword(pw),
+    id: U.uid(), username, name, phone, region, address, loc, role: 'user', pass: await U.hashPassword(pw),
     avatar: null, createdAt: now(), tgId: null, blocked: false, consent: null
   };
   if (findUser(username)) throw bad('Bu akkaunt nomi band, boshqasini tanlang');
@@ -391,6 +404,7 @@ app.put('/api/me', auth(), wrap(async (req, res) => {
   if (b.phone !== undefined) { const p = U.normPhone(b.phone); if (!p) throw bad("Telefon raqam noto'g'ri"); u.phone = p; }
   if (b.region !== undefined) { const r = str(b.region, 40); if (!U.REGIONS.includes(r)) throw bad('Viloyatni tanlang'); u.region = r; }
   if (b.address !== undefined) u.address = str(b.address, 200);
+  if (b.loc !== undefined) u.loc = parseLoc(b.loc);
   if (U.ADDRESS_REQUIRED.includes(u.region) && (u.address || '').length < 5) throw bad('Toshkent uchun aniq manzilni kiriting');
   if (b.username !== undefined && b.username !== u.username) {
     if (u.role === 'admin') throw bad("Admin nomini o'zgartirib bo'lmaydi");
@@ -525,7 +539,7 @@ app.post('/api/orders', auth(), wrap(async (req, res) => {
   };
   const order = {
     id: String(S.seq), no: S.seq, userId: u.id, reqId: reqId || undefined,
-    userSnap: { name: u.name, username: u.username, phone: u.phone, region: u.region, address: u.address || '' },
+    userSnap: { name: u.name, username: u.username, phone: u.phone, region: u.region, address: u.address || '', loc: u.loc || null },
     items, subtotal, discount, total, comment: str(b.comment, 500), kind, status: 'pending', createdAt: now(), acceptedAt: null,
     payments: [pay],
     debt: kind === 'debt' ? { percent: S.debt.percent, days: S.debt.days, dueAt: null, consentAt: now(), consentText: S.debt.text || DEFAULT_CONSENT } : null
@@ -568,6 +582,22 @@ app.post('/api/orders/:id/pay', auth(), wrap(async (req, res) => {
   await store.put('orders', o);
   res.json({ order: orderOut(o) });
   notifyPayment(o, p, `💸 <b>Qarz to'lovi — №${o.no}</b>`).catch((e) => console.error('notify:', e.message));
+}));
+
+/* Mijoz yukni oldi: rasm bilan tasdiqlaydi */
+app.post('/api/orders/:id/received', auth(), wrap(async (req, res) => {
+  limit(req, 'recv', 20);
+  const o = store.get('orders', req.params.id), b = req.body || {};
+  if (!o || o.userId !== req.user.id) throw bad('Buyurtma topilmadi', 404);
+  if (o.status !== 'accepted') throw bad("Bu buyurtma hali yo'lda emas yoki allaqachon topshirilgan");
+  parseImage(b.photo);
+  o.recvPhoto = await saveImage(b.photo);
+  o.status = 'delivered'; o.deliveredAt = now();
+  await store.put('orders', o);
+  res.json({ order: orderOut(o) });
+  const f = await store.getFile(o.recvPhoto).catch(() => null);
+  bot.notifyAdmin(`📦 <b>Mijoz yukni oldi — №${o.no}</b>\n👤 ${bot.esc(o.userSnap.name)} ${bot.esc(o.userSnap.phone)}`, { chek: f ? { buf: f.buf, mime: f.mime } : null })
+    .catch((e) => console.error('notify:', e.message));
 }));
 
 /* ---- admin */
@@ -624,6 +654,17 @@ admin.post('/orders/:id/delivered', wrap(async (req, res) => {
   await store.put('orders', o);
   const u = store.get('users', o.userId);
   if (u && u.tgId) bot.notifyUser(u.tgId, `📦 <b>Buyurtma №${o.no} topshirildi.</b> Rahmat!`);
+  res.json({ order: orderOut(o, true) });
+}));
+
+admin.post('/orders/:id/taxi', wrap(async (req, res) => {
+  const o = store.get('orders', req.params.id);
+  if (!o) throw bad('Buyurtma topilmadi', 404);
+  if (o.status !== 'accepted' || o.taxiAt) throw bad("Faqat qabul qilingan buyurtmani taksiga chiqarish mumkin");
+  o.taxiAt = now();
+  await store.put('orders', o);
+  const u = store.get('users', o.userId);
+  if (u && u.tgId) bot.notifyUser(u.tgId, `🚕 <b>Yukingiz taksida bormoqda!</b> (buyurtma №${o.no})\nQo'lingizga tekkach, ilovada rasmga olib yuboring.`);
   res.json({ order: orderOut(o, true) });
 }));
 

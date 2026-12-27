@@ -160,6 +160,16 @@ function lightbox(src) {
   document.body.appendChild(lb);
 }
 
+/** Joriy lokatsiyani olish (Telegram ichida ham brauzer geolokatsiyasi ishlaydi) */
+function getLoc() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Qurilmangiz lokatsiyani qo\'llab-quvvatlamaydi'));
+    navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => reject(new Error("Lokatsiyaga ruxsat bering va qayta bosing")), { enableHighAccuracy: true, timeout: 15000 });
+  });
+}
+const mapLink = (l) => (l ? `<a class="gold" target="_blank" rel="noopener" href="https://maps.google.com/?q=${l.lat},${l.lng}">${l.kind === 'ish' ? 'Ishxona' : 'Uy'} — xaritada ochish</a>` : '');
+
 /* ---------- Rasmni kichraytirish (chek, avatar, mahsulot) ---------- */
 function readImage(file, max = 1280, q = 0.82) {
   return new Promise((resolve, reject) => {
@@ -202,13 +212,13 @@ const initial = (n) => esc((n || '?').trim().charAt(0).toUpperCase());
 const STATUS = {
   pending: ['wt', 'Tekshirilmoqda'], accepted: ['ok', 'Qabul qilindi'], delivered: ['ok', 'Topshirildi'], rejected: ['er', 'Rad etildi']
 };
-const stChip = (o) => { const s = o.status === 'accepted' && o.prepAt ? ['gd', 'Tayyorlanmoqda'] : STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
+const stChip = (o) => { const s = o.status === 'accepted' ? (o.taxiAt ? ['gd', 'Yukingiz taksida bormoqda'] : o.prepAt ? ['gd', 'Tayyorlanmoqda'] : ['ok', "Yukingiz yo'lda"]) : STATUS[o.status] || ['gr', o.status]; return `<span class="st-chip ${s[0]}">${s[1]}</span>`; };
 /** Yulduzcha baho: 4.5 -> ★★★★★ (yaxlitlanadi) */
 const starsHtml = (v, cls = '') => `<span class="stars ${cls}" aria-label="${fmtNum(v)} / 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= Math.round(v) ? 'on' : ''}">★</i>`).join('')}</span>`;
 /** Buyurtma bosqichlari: yuborildi → qabul qilindi → tayyorlanmoqda → topshirildi */
 function stagesHtml(o) {
   if (o.status === 'rejected') return '';
-  const st = [['Yuborildi', o.createdAt], ['Qabul qilindi', o.acceptedAt], ['Tayyorlanmoqda', o.prepAt], ['Topshirildi', o.deliveredAt || (o.status === 'delivered' ? 1 : 0)]];
+  const st = [['Yuborildi', o.createdAt], ['Qabul qilindi', o.acceptedAt], ['Tayyorlanmoqda', o.prepAt], ...(o.taxiAt ? [['Taksida', o.taxiAt]] : []), ['Topshirildi', o.deliveredAt || (o.status === 'delivered' ? 1 : 0)]];
   return `<div class="stages">${st.map(([l, t]) => `<div class="stg ${t ? 'on' : ''}"><i></i><b>${l}</b><small>${t > 1 ? fmtDT(t) : ''}</small></div>`).join('')}</div>`;
 }
 const kindChip = (o) => {

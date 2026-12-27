@@ -29,7 +29,7 @@ function openAdminOrder(o, reload) {
   const s = openSheet(`${sheetTitle(`Buyurtma №${o.no}`)}
     <div class="row wrap" style="margin-bottom:12px">${stChip(o)}${kindChip(o)}<span class="dim" style="font-size:11.5px">${fmtDT(o.createdAt)}</span></div>
     ${stagesHtml(o)}
-    <div class="kvs"><div><span>Mijoz</span><b>${esc(u.name)} (@${esc(u.username)})</b></div><div><span>Telefon</span><b><a class="gold" href="tel:${esc(u.phone)}">${esc(phoneShow(u.phone))}</a></b></div><div><span>Viloyat</span><b>${esc(u.region)}</b></div>${u.address ? `<div><span>Manzil</span><b>${esc(u.address)}</b></div>` : ''}${o.comment ? `<div><span>Izoh</span><b>${esc(o.comment)}</b></div>` : ''}</div>
+    <div class="kvs"><div><span>Mijoz</span><b>${esc(u.name)} (@${esc(u.username)})</b></div><div><span>Telefon</span><b><a class="gold" href="tel:${esc(u.phone)}">${esc(phoneShow(u.phone))}</a></b></div><div><span>Viloyat</span><b>${esc(u.region)}</b></div>${u.address ? `<div><span>Manzil</span><b>${esc(u.address)}</b></div>` : ''}${u.loc ? `<div><span>Lokatsiya</span><b>${mapLink(u.loc)}</b></div>` : ''}${o.recvPhoto ? `<div><span>Mijoz olgan yuk</span><b><img class="chek" data-lb="${esc(asset(o.recvPhoto))}" src="${esc(asset(o.recvPhoto))}" alt="yuk"></b></div>` : ''}${o.comment ? `<div><span>Izoh</span><b>${esc(o.comment)}</b></div>` : ''}</div>
     ${excelTable(o.items.map((i) => ({ name: i.name, size: i.size, price: i.price, qty: i.qty, unit: i.unit, sum: i.sum })), o.subtotal || o.total)}
     ${o.discount ? `<div class="kvs" style="margin-top:12px"><div><span>Promo-kod ${esc(o.discount.code)} (−${o.discount.percent}%)</span><b class="ok">−${money(o.discount.amount)}</b></div><div><span>Jami to'lov</span><b class="gold">${money(o.total)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div>${o.debt && o.debt.dueAt ? `<div><span>Muddat</span><b>${fmtD(o.debt.dueAt)}</b></div>` : ''}<div><span>Qarz shartiga rozilik</span><b class="ok">✓ ${fmtDT(o.debt.consentAt)}</b></div></div>` : ''}
@@ -38,7 +38,7 @@ function openAdminOrder(o, reload) {
       <div style="flex:1;min-width:0"><b>${lab[p.purpose]}</b><div class="dim" style="font-size:11px">${fmtDT(p.at)} · ${METH[p.method] || p.method}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
       <div class="tr"><b class="gold">${money(p.amount)}</b><div><span class="st-chip ${st[p.status][0]}">${st[p.status][1]}</span></div></div>
       ${p.status === 'pending' ? `<div class="acts full" style="width:100%"><button class="btn danger sm" data-act="reject" data-p="${p.id}">${ic('x')} Rad etish</button><button class="btn ok sm" data-act="confirm" data-p="${p.id}">${ic('check')} Tasdiqlash</button></div>` : ''}</div>`).join('')}
-    <div class="acts">${o.status === 'accepted' && !o.prepAt ? `<button class="btn ghost" id="prep">${ic('hourglass')} Tayyorlanmoqda</button>` : ''}${o.status === 'accepted' ? `<button class="btn ghost" id="deliv">${ic('package')} Topshirildi</button>` : ''}${o.kind === 'debt' && o.owed > 0.004 ? `<button class="btn ghost" id="cash">${ic('banknote')} Naqd to'lov</button>` : ''}</div>`, { cls: 'wide' });
+    <div class="acts">${o.status === 'accepted' && !o.prepAt ? `<button class="btn ghost" id="prep">${ic('hourglass')} Tayyorlanmoqda</button>` : ''}${o.status === 'accepted' && !o.taxiAt && !(G.cfg.addressRequired || []).includes(u.region) ? `<button class="btn ghost" id="taxi">${ic('send')} Taksiga chiqarildi</button>` : ''}${o.status === 'accepted' ? `<button class="btn ghost" id="deliv">${ic('package')} Topshirildi</button>` : ''}${o.kind === 'debt' && o.owed > 0.004 ? `<button class="btn ghost" id="cash">${ic('banknote')} Naqd to'lov</button>` : ''}</div>`, { cls: 'wide' });
   const done = (msg) => { s.close(); toast(msg, 'ok'); reload && reload(true); };
   s.el.onclick = async (e) => {
     const lb = e.target.closest('[data-lb]'); if (lb) return lightbox(lb.dataset.lb);
@@ -50,6 +50,8 @@ function openAdminOrder(o, reload) {
   };
   const pr = $('#prep', s.el);
   if (pr) pr.onclick = async () => { try { await api(`/admin/orders/${o.id}/preparing`, { method: 'POST' }); done("Tayyorlanmoqda — mijozga xabar yuborildi"); } catch (err) { toast(err.message, 'err'); } };
+  const tx = $('#taxi', s.el);
+  if (tx) tx.onclick = async () => { try { await api(`/admin/orders/${o.id}/taxi`, { method: 'POST' }); done('Taksida — mijozga xabar yuborildi'); } catch (err) { toast(err.message, 'err'); } };
   const dv = $('#deliv', s.el);
   if (dv) dv.onclick = async () => { try { await api(`/admin/orders/${o.id}/delivered`, { method: 'POST' }); done('Topshirildi deb belgilandi'); } catch (err) { toast(err.message, 'err'); } };
   const ch = $('#cash', s.el);

@@ -29,7 +29,7 @@ function securityHeaders(req, res, next) {
   res.set({
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()'
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), payment=()'
   });
   // X-Frame-Options qo'yilmaydi: Telegram (web.telegram.org) Mini App'ni iframe ichida ochadi
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');

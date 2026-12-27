@@ -26,6 +26,12 @@ G.enter = async () => {
     try { history.replaceState(null, '', location.pathname); } catch { /* */ }
     if (G.pmap[pid]) setTimeout(() => openProduct(pid), 350); else toast('Bu mahsulot hozir katalogda yo\'q', 'info');
   }
+  // Telegram xabaridagi tugma: /?o=ID — shu buyurtma ochiladi
+  const oid = new URLSearchParams(location.search).get('o');
+  if (oid) {
+    try { history.replaceState(null, '', location.pathname); } catch { /* */ }
+    api('/orders').then((r) => { const o = r.orders.find((x) => x.id === oid); if (o) openOrder(o); }).catch(() => {});
+  }
 };
 
 function tabbarHtml(tabs, cur, wide) {

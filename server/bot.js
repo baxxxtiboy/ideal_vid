@@ -69,11 +69,14 @@ function createBot(h) {
     if (!j.ok) throw new Error("sendPhoto: " + (j.description || r.status));
   }
 
-  const webAppKb = () =>
+  // oid berilsa tugma ilovani shu buyurtma ochiq holda ochadi (/?o=ID)
+  const webAppKb = (oid) =>
     publicUrl.startsWith("https://")
       ? {
           inline_keyboard: [
-            [{ text: "🛍 magazinni ochish", web_app: { url: publicUrl } }],
+            [oid
+              ? { text: "📦 Buyurtmani ochish", web_app: { url: publicUrl + "/?o=" + encodeURIComponent(oid) } }
+              : { text: "🛍 magazinni ochish", web_app: { url: publicUrl } }],
           ],
         }
       : undefined;
@@ -214,10 +217,10 @@ function createBot(h) {
       } catch {}
     }
   }
-  async function notifyUser(tgId, text) {
+  async function notifyUser(tgId, text, oid) {
     if (!enabled || !tgId) return;
     try {
-      await send(tgId, text, webAppKb() ? { reply_markup: webAppKb() } : {});
+      await send(tgId, text, webAppKb(oid) ? { reply_markup: webAppKb(oid) } : {});
     } catch (e) {
       console.error("Bot (mijoz xabari):", e.message);
     }

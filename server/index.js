@@ -246,7 +246,7 @@ async function decidePayment(orderId, payId, action) {
   await store.put('orders', o);
   if (action === 'confirm') await refreshMonth(U.monthKey(now()));
   const u = store.get('users', o.userId);
-  if (u && u.tgId) bot.notifyUser(u.tgId, msg);
+  if (u && u.tgId) bot.notifyUser(u.tgId, msg, o.id);
   return o;
 }
 
@@ -661,7 +661,7 @@ admin.post('/orders/:id/taxi', wrap(async (req, res) => {
   await store.put('orders', o);
   const u = store.get('users', o.userId);
   const yol = U.ADDRESS_REQUIRED.includes(o.userSnap.region) ? "🚚 <b>Yukingiz yo'lda!</b>" : '🚕 <b>Yukingiz taksida bormoqda!</b>';
-  if (u && u.tgId) bot.notifyUser(u.tgId, `${yol} (buyurtma №${o.no})\nQo'lingizga tekkach, ilovada «Qabul qildim» ni bosib, rasmga olib tasdiqlang.`);
+  if (u && u.tgId) bot.notifyUser(u.tgId, `${yol} (buyurtma №${o.no})\nQo'lingizga tekkach, ilovada «Qabul qildim» ni bosib, rasmga olib tasdiqlang.`, o.id);
   res.json({ order: orderOut(o, true) });
 }));
 
@@ -672,7 +672,7 @@ admin.post('/orders/:id/preparing', wrap(async (req, res) => {
   o.prepAt = now();
   await store.put('orders', o);
   const u = store.get('users', o.userId);
-  if (u && u.tgId) bot.notifyUser(u.tgId, `🛠 <b>Buyurtma №${o.no} tayyorlanmoqda.</b>\nTayyor bo'lgach topshiramiz va xabar beramiz.`);
+  if (u && u.tgId) bot.notifyUser(u.tgId, `🛠 <b>Buyurtma №${o.no} tayyorlanmoqda.</b>\nTayyor bo'lgach topshiramiz va xabar beramiz.`, o.id);
   res.json({ order: orderOut(o, true) });
 }));
 

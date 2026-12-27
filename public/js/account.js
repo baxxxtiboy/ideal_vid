@@ -158,14 +158,13 @@ function editProfile() {
     <label class="field"><span>Ism</span><div class="inp">${ic('user-round')}<input name="name" value="${esc(u.name)}" maxlength="60"></div></label>
     <label class="field"><span>Telefon</span><div class="inp ph"><span class="pre">+998</span><input name="phone" type="tel" inputmode="numeric" value="${esc(u.phone.replace('+998', '').replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3 $4'))}"></div></label>
     <label class="field"><span>Viloyat</span><div class="inp">${ic('map-pin')}<select name="region">${c.regions.map((r) => `<option ${r === u.region ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div></label>
-    <label class="field"><span>Aniq manzil</span><div class="inp">${ic('map-pin')}<input name="address" value="${esc(u.address)}" maxlength="200"></div><div class="hint">Toshkent uchun majburiy</div></label>
     <button class="btn block" type="submit">${ic('save')} Saqlash</button></form>`);
   const f = $('#pf', s.el); phoneInput(f.phone);
   f.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', f); btn.classList.add('spin'); btn.disabled = true;
     try {
-      const r = await api('/me', { method: 'PUT', body: { username: f.username.value.trim(), name: f.name.value.trim(), phone: f.phone.value, region: f.region.value, address: f.address.value.trim() } });
+      const r = await api('/me', { method: 'PUT', body: { username: f.username.value.trim(), name: f.name.value.trim(), phone: f.phone.value, region: f.region.value } });
       G.me = r.user; s.close(); toast("Ma'lumotlar saqlandi", 'ok'); viewProfile();
     } catch (err) { toast(err.message, 'err'); btn.classList.remove('spin'); btn.disabled = false; }
   };

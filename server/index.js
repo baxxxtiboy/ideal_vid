@@ -370,8 +370,7 @@ app.post('/api/register', wrap(async (req, res) => {
   if (!phone) throw bad("Telefon raqam noto'g'ri (9 ta raqam kiriting)");
   const region = str(b.region, 40);
   if (!U.REGIONS.includes(region)) throw bad('Viloyatni tanlang');
-  const address = str(b.address, 200);
-  if (U.ADDRESS_REQUIRED.includes(region) && address.length < 5) throw bad('Toshkent uchun aniq manzilni kiriting');
+  const address = str(b.address, 200);   // eski mijozlar uchun; yangi ro'yxatda faqat lokatsiya
   const loc = parseLoc(b.loc);
   if (U.ADDRESS_REQUIRED.includes(region) && !loc) throw bad("Toshkent uchun uy yoki ishxona lokatsiyasini yuboring");
   if (findUser(username)) throw bad('Bu akkaunt nomi band, boshqasini tanlang');
@@ -405,7 +404,6 @@ app.put('/api/me', auth(), wrap(async (req, res) => {
   if (b.region !== undefined) { const r = str(b.region, 40); if (!U.REGIONS.includes(r)) throw bad('Viloyatni tanlang'); u.region = r; }
   if (b.address !== undefined) u.address = str(b.address, 200);
   if (b.loc !== undefined) u.loc = parseLoc(b.loc);
-  if (U.ADDRESS_REQUIRED.includes(u.region) && (u.address || '').length < 5) throw bad('Toshkent uchun aniq manzilni kiriting');
   if (b.username !== undefined && b.username !== u.username) {
     if (u.role === 'admin') throw bad("Admin nomini o'zgartirib bo'lmaydi");
     const nu = str(b.username, 20);

@@ -22,7 +22,6 @@ function renderAuth(mode = 'login') {
         <label class="field"><span>Ism <b>*</b></span><div class="inp">${ic('user-round')}<input name="name" placeholder="Ismingiz" maxlength="60"></div></label>
         <label class="field"><span>Telefon raqam <b>*</b></span><div class="inp ph"><span class="pre">+998</span><input name="phone" type="tel" inputmode="numeric" placeholder="90 123 45 67"></div></label>
         <label class="field"><span>Viloyat <b>*</b></span><div class="inp">${ic('map-pin')}<select name="region"><option value="">Tanlang…</option>${c.regions.map((r) => `<option>${esc(r)}</option>`).join('')}</select></div></label>
-        <label class="field" id="addr-f" hidden><span>Aniq manzil <b>*</b></span><div class="inp">${ic('map-pin')}<input name="address" placeholder="Tuman, ko'cha, uy raqami" maxlength="200"></div><div class="hint">Toshkent uchun aniq manzil majburiy</div></label>
         <div class="field" id="loc-f" hidden><span>Lokatsiya <b>*</b></span><div class="inp">${ic('map-pin')}<select name="lockind"><option value="uy">Uyim</option><option value="ish">Ishxonam</option></select></div>
           <button type="button" class="btn ghost block" id="loc-b" style="margin-top:8px">${ic('send')} Lokatsiyani yuborish</button><div class="hint" id="loc-h">Toshkent uchun majburiy: yetkazib berish shu joyga bo'ladi</div></div>
         <button class="btn block" type="submit">${ic('user-plus')} Akkaunt yaratish</button>
@@ -57,7 +56,7 @@ function renderAuth(mode = 'login') {
   const reg = $('#f-reg');
   const need = (c.addressRequired || []);
   let loc = null;
-  reg.region.onchange = () => { $('#addr-f').hidden = $('#loc-f').hidden = !need.includes(reg.region.value); };
+  reg.region.onchange = () => { $('#loc-f').hidden = !need.includes(reg.region.value); };
   $('#loc-b').onclick = async () => {
     const b = $('#loc-b'); b.classList.add('spin');
     try { loc = await getLoc(); $('#loc-h').innerHTML = `<span class="ok">✓ Lokatsiya olindi</span>`; hap('ok'); }
@@ -89,9 +88,8 @@ function renderAuth(mode = 'login') {
     if (v('name').length < 2) return toast('Ismingizni kiriting', 'err');
     if (f.phone.value.replace(/\D/g, '').length !== 9) return toast("Telefon raqamni to'liq kiriting", 'err');
     if (!f.region.value) return toast('Viloyatni tanlang', 'err');
-    if (need.includes(f.region.value) && v('address').length < 5) return toast('Toshkent uchun aniq manzilni kiriting', 'err');
     if (need.includes(f.region.value) && !loc) return toast('Uy yoki ishxona lokatsiyasini yuboring', 'err');
-    submit(f, '/register', { username: v('username'), password: f.password.value, name: v('name'), phone: f.phone.value, region: f.region.value, address: v('address'), loc: need.includes(f.region.value) && loc ? { ...loc, kind: f.lockind.value } : undefined });
+    submit(f, '/register', { username: v('username'), password: f.password.value, name: v('name'), phone: f.phone.value, region: f.region.value, loc: need.includes(f.region.value) && loc ? { ...loc, kind: f.lockind.value } : undefined });
   };
 }
 

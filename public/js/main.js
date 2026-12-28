@@ -9,7 +9,7 @@ G.logout = (silent) => {
   clearInterval(bgTimer);
   $$('.sheet-back').forEach((s) => s.remove()); document.body.classList.remove('noscroll');
   if (!silent) toast('Chiqdingiz', 'info');
-  renderAuth();
+  G.enterGuest();
 };
 
 /** Kirgandan keyin: mahsulotlar va savatni yuklab, kerakli ekranni chizadi */
@@ -18,7 +18,8 @@ G.enter = async () => {
   await G.loadProducts();
   G.loadCart();
   G.loadFav();
-  G.tab = 'shop';
+  G.mergeGuest();
+  G.tab = G.afterAuth || 'shop'; G.afterAuth = null;
   renderClient();
   // Ulashilgan havola: /?p=ID — kirgandan keyin shu mahsulot ochiladi
   const pid = new URLSearchParams(location.search).get('p');
@@ -32,6 +33,26 @@ G.enter = async () => {
     try { history.replaceState(null, '', location.pathname); } catch { /* */ }
     api('/orders').then((r) => { const o = r.orders.find((x) => x.id === oid); if (o) openOrder(o); }).catch(() => {});
   }
+};
+
+/** Mehmon: ro'yxatsiz katalog va savat; to'lash, qarz, profil uchun kirish so'raladi */
+G.enterGuest = async () => {
+  G.me = null; G.token = null;
+  await G.loadProducts();
+  G.loadCart(); G.loadFav();
+  G.tab = 'shop';
+  renderClient();
+  const q = new URLSearchParams(location.search);
+  if (q.get('o')) return G.needAuth('profile', 'login'); // buyurtma havolasi: kirgandan keyin ochiladi
+  const pid = q.get('p');
+  if (pid) {
+    try { history.replaceState(null, '', location.pathname); } catch { /* */ }
+    if (G.pmap[pid]) setTimeout(() => openProduct(pid), 350);
+  }
+};
+G.needAuth = (tab, mode = 'reg') => {
+  $$('.sheet-back').forEach((s) => s.remove()); document.body.classList.remove('noscroll');
+  G.afterAuth = tab; renderAuth(mode);
 };
 
 function tabbarHtml(tabs, cur, wide) {
@@ -50,6 +71,7 @@ function renderClient() {
 
 G.go = (t, first) => {
   if (G.me && G.me.role === 'admin') return adminGo(t);
+  if (!G.me && (t === 'debt' || t === 'profile')) return G.needAuth(t);
   G.tab = t;
   $$('.tabbar .tab').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   if (!first) window.scrollTo({ top: 0 });
@@ -90,8 +112,8 @@ async function boot() {
     try { G.token = localStorage.getItem('giv_token'); } catch { /* */ }
     if (G.token) {
       try { G.me = (await api('/me')).user; await G.enter(); }
-      catch (e) { G.token = null; G.me = null; if (e.status && e.status !== 401 && e.status !== 403) throw e; renderAuth(); }
-    } else renderAuth();
+      catch (e) { G.token = null; G.me = null; if (e.status && e.status !== 401 && e.status !== 403) throw e; await G.enterGuest(); }
+    } else await G.enterGuest();
   } catch (e) {
     $('#app').innerHTML = `<div class="auth"><div class="empty">${ic('circle-alert')}<h3>Server bilan aloqa yo'q</h3><p>${esc(e.message)}</p><button class="btn" onclick="location.reload()">Qayta urinish</button></div></div>`;
   }

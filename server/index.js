@@ -120,7 +120,8 @@ function ratings() {
   return Object.fromEntries(Object.entries(acc).map(([k, a]) => [k, { avg: Math.round((a.s / a.n) * 10) / 10, n: a.n }]));
 }
 /** Mijoz shu mahsulotni sotib olganmi (qabul qilingan yoki topshirilgan buyurtmada) */
-const hasBought = (uid, pid) => store.list('orders').some((o) => o.userId === uid && (o.status === 'accepted' || o.status === 'delivered') && o.items.some((i) => i.pid === pid));
+// baho faqat mijoz yukni qabul qilib (rasm bilan) tasdiqlagandan keyin
+const hasBought = (uid, pid) => store.list('orders').some((o) => o.userId === uid && o.status === 'delivered' && o.items.some((i) => i.pid === pid));
 
 /** Promo-kodni tekshiradi; yaroqli bo'lsa promo hujjatini qaytaradi */
 function checkPromo(code, u) {
@@ -166,6 +167,13 @@ function auth(role) {
     req.user = u;
     next();
   };
+}
+/** Ixtiyoriy kirish: mehmon katalogni ko'radi (req.user = null) */
+function optAuth(req, res, next) {
+  const p = U.verifyToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''), SECRET);
+  const u = p && store.get('users', p.uid);
+  req.user = u && !u.blocked ? u : null;
+  next();
 }
 
 /** Mini App ichidan kirilgan bo'lsa — Telegram ID'ni akkauntga bog'laydi (xabarnomalar uchun) */
@@ -432,22 +440,23 @@ app.post('/api/me/avatar', auth(), wrap(async (req, res) => {
   res.json({ user: userOut(req.user) });
 }));
 
-app.get('/api/products', auth(), (req, res) => {
+app.get('/api/products', optAuth, (req, res) => {
   const R = ratings();
   res.json({ products: store.list('products').filter((p) => p.active).sort((a, b) => a.sort - b.sort).map((p) => productOut(p, R)) });
 });
 
 /* ---- mijozlar fikri (baho + izoh) */
 const reviewOut = (r, me) => ({ id: r.id, name: r.name, stars: r.stars, text: r.text, at: r.at, mine: !!me && r.uid === me });
-app.get('/api/products/:id/reviews', auth(), (req, res) => {
+app.get('/api/products/:id/reviews', optAuth, (req, res) => {
   const list = store.list('reviews').filter((r) => r.pid === req.params.id).sort((a, b) => b.at - a.at);
-  res.json({ reviews: list.slice(0, 60).map((r) => reviewOut(r, req.user.id)), canReview: req.user.role !== 'admin' && hasBought(req.user.id, req.params.id) });
+  const me = req.user;
+  res.json({ reviews: list.slice(0, 60).map((r) => reviewOut(r, me && me.id)), canReview: !!me && me.role !== 'admin' && hasBought(me.id, req.params.id) });
 });
 app.post('/api/products/:id/reviews', auth(), wrap(async (req, res) => {
   limit(req, 'review', 20);
   const p = store.get('products', req.params.id), b = req.body || {};
   if (!p) throw bad('Mahsulot topilmadi', 404);
-  if (!hasBought(req.user.id, p.id)) throw bad("Baho faqat shu mahsulotni sotib olgan mijozlar qo'ya oladi");
+  if (!hasBought(req.user.id, p.id)) throw bad("Baho faqat shu mahsulotni olib, qabul qilganingizni tasdiqlagandan keyin qo'yiladi");
   const stars = Math.round(Number(b.stars));
   if (!(stars >= 1 && stars <= 5)) throw bad('1 dan 5 gacha yulduz tanlang');
   const r = { id: p.id + ':' + req.user.id, pid: p.id, uid: req.user.id, name: req.user.name, stars, text: str(b.text, 500), at: now() };

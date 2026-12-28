@@ -2,21 +2,22 @@
 /* ===== Kirish / ro'yxat, katalog (Sotuv), savat, to'lov ===== */
 
 /* ---------- Kirish va akkaunt yaratish ---------- */
-function renderAuth(mode = 'login') {
-  const c = G.cfg;
+// mode: 'reg' | 'login' | 'admin' (admin: faqat kirish formasi, pastki chapdagi odamcha orqali)
+function renderAuth(mode = 'reg') {
+  const c = G.cfg, adm = mode === 'admin';
   const app = $('#app');
   app.className = '';
-  app.innerHTML = `<div class="auth">
+  app.innerHTML = `<div class="auth">${G.products ? `<button class="link auth-back" id="a-back">${ic('arrow-left')} Katalogga qaytish</button>` : ''}
     <div class="auth-brand"><svg viewBox="0 0 120 100"><use href="#logo-gem"/></svg>
-      <h1 class="gold-text">${esc(c.botName)}</h1><p>Faset (bevils) oynalar katalogi</p><div class="orn">◆</div></div>
+      <h1 class="gold-text">${esc(c.botName)}</h1><p>${adm ? 'Admin kirish' : G.afterAuth === 'cart' ? "Buyurtma berish uchun ro'yxatdan o'ting" : 'Faset (bevils) oynalar katalogi'}</p><div class="orn">◆</div></div>
     <div class="auth-card">
-      <div class="seg"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Kirish</button><button data-m="reg" class="${mode === 'reg' ? 'on' : ''}">Akkaunt yaratish</button></div>
-      <form id="f-login" ${mode === 'login' ? '' : 'hidden'} autocomplete="on" novalidate>
+      <div class="seg" ${adm ? 'hidden' : ''}><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Kirish</button><button data-m="reg" class="${mode === 'reg' ? 'on' : ''}">Akkaunt yaratish</button></div>
+      <form id="f-login" ${mode === 'login' || adm ? '' : 'hidden'} autocomplete="on" novalidate>
         <label class="field"><span>Akkaunt nomi</span><div class="inp">${ic('user')}<input name="username" autocomplete="username" autocapitalize="none" placeholder="masalan: ali_vitraj" required></div></label>
         <label class="field"><span>Parol</span><div class="inp">${ic('lock')}<input name="password" type="password" autocomplete="current-password" placeholder="kamida 6 ta belgi" required><button type="button" class="eye" tabindex="-1">${ic('eye')}</button></div></label>
         <button class="btn block" type="submit">${ic('log-in')} Kirish</button>
       </form>
-      <form id="f-reg" ${mode === 'reg' ? '' : 'hidden'} autocomplete="off" novalidate>
+      <form id="f-reg" ${mode === 'reg' && !adm ? '' : 'hidden'} autocomplete="off" novalidate>
         <label class="field"><span>Akkaunt nomi <b>*</b></span><div class="inp">${ic('user')}<input name="username" autocapitalize="none" placeholder="takrorlanmas nom" maxlength="20"><span class="st" id="un-st"></span></div><div class="hint" id="un-hint">Lotin harflari, raqam, nuqta yoki _ (3–20 ta belgi)</div></label>
         <label class="field"><span>Akkaunt paroli <b>*</b></span><div class="inp">${ic('lock')}<input name="password" type="password" autocomplete="new-password" placeholder="kamida 6 ta belgi"><button type="button" class="eye" tabindex="-1">${ic('eye')}</button></div><div class="hint" id="pw-hint"></div></label>
         <label class="field"><span>Ism <b>*</b></span><div class="inp">${ic('user-round')}<input name="name" placeholder="Ismingiz" maxlength="60"></div></label>
@@ -27,10 +28,13 @@ function renderAuth(mode = 'login') {
         <button class="btn block" type="submit">${ic('user-plus')} Akkaunt yaratish</button>
       </form>
     </div>
+    ${adm ? '' : `<button class="adm-b" id="adm-b" aria-label="Admin kirish" title="Admin kirish">${ic('user')}</button>`}
     <div class="auth-foot">Savol bo'lsa: <a class="gold" style="text-decoration:none" href="tel:${esc(c.contact.phone.replace(/\s/g, ''))}">${esc(c.contact.phone)}</a></div>
   </div>`;
 
   $$('.seg button', app).forEach((b) => (b.onclick = () => renderAuth(b.dataset.m)));
+  if ($('#a-back')) $('#a-back').onclick = () => { G.afterAuth = null; G.tab = 'shop'; renderClient(); };
+  if ($('#adm-b')) $('#adm-b').onclick = () => renderAuth('admin');
   $$('.eye', app).forEach((b) => (b.onclick = () => { const i = b.parentNode.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.innerHTML = ic(show ? 'eye-off' : 'eye'); }));
   phoneInput($('#f-reg [name=phone]'));
 
@@ -96,6 +100,17 @@ function renderAuth(mode = 'login') {
 /* ---------- Savat ---------- */
 const cartKey = () => 'giv_cart_' + (G.me ? G.me.id : '');
 G.loadCart = () => { try { G.cart = JSON.parse(localStorage.getItem(cartKey()) || '{}'); } catch { G.cart = {}; } cleanCart(); };
+/** Mehmon savati va sevimlilari kirgandan keyin akkauntga o'tadi */
+G.mergeGuest = () => {
+  try {
+    const gc = JSON.parse(localStorage.getItem('giv_cart_') || '{}');
+    for (const [id, q] of Object.entries(gc)) G.cart[id] = Math.max(G.cart[id] || 0, q);
+    JSON.parse(localStorage.getItem('giv_fav_') || '[]').forEach((id) => G.fav.add(id));
+    localStorage.setItem(favKey(), JSON.stringify([...G.fav]));
+    localStorage.removeItem('giv_cart_'); localStorage.removeItem('giv_fav_');
+  } catch { /* */ }
+  cleanCart(); saveCart();
+};
 function cleanCart() {
   for (const id of Object.keys(G.cart)) {
     const p = G.pmap[id];
@@ -268,7 +283,7 @@ async function loadReviews(p, box) {
       <textarea class="plain" id="rvt" rows="2" maxlength="500" placeholder="Fikringizni yozing (ixtiyoriy)…">${esc(mine ? mine.text : '')}</textarea>
       <button class="btn sm block" id="rvs">${ic('send')} ${mine ? 'Bahoni yangilash' : 'Baho qoldirish'}</button></div>` : ''}
     ${r.reviews.length ? r.reviews.map((x) => `<div class="rv"><div class="rv-h"><b>${esc(x.name)}</b>${starsHtml(x.stars)}<span class="sp"></span><small class="dim">${fmtD(x.at)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}</div>`).join('')
-      : `<p class="muted" style="font-size:12.5px;margin:0">${r.canReview ? 'Birinchi bo\'lib baho qoldiring!' : "Hali baho yo'q. Baho faqat shu mahsulotni sotib olgan mijozlar qo'ya oladi."}</p>`}`;
+      : `<p class="muted" style="font-size:12.5px;margin:0">${r.canReview ? 'Birinchi bo\'lib baho qoldiring!' : "Hali baho yo'q. Baho buyurtmani qabul qilib tasdiqlagan mijozlar qo'ya oladi."}</p>`}`;
   const pick = $('#rvp', box);
   if (!pick) return;
   pick.onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; stars = +b.dataset.s; $$('button', pick).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); hap('light'); };
@@ -326,6 +341,7 @@ function viewCart() {
     if (G.promo) { G.promo = null; $('#pcode').value = ''; $('#pcb').textContent = "Qo'llash"; drawCalc(); return; }
     const code = $('#pcode').value.trim();
     if (!code) return toast('Promo-kodni kiriting', 'err');
+    if (!G.me) return G.needAuth('cart');
     const b = $('#pcb'); b.classList.add('spin'); b.disabled = true;
     try { G.promo = await api('/promo/check', { method: 'POST', body: { code } }); toast(`Chegirma ${G.promo.percent}% qo'llandi`, 'ok'); b.textContent = 'Olib tashlash'; drawCalc(); }
     catch (e) { toast(e.message, 'err'); }
@@ -352,6 +368,7 @@ function viewCart() {
 }
 
 async function startCheckout(kind) {
+  if (!G.me) return G.needAuth('cart'); // mehmon: to'lashda ro'yxatdan o'tadi
   try { await G.loadProducts(); } catch (e) { return toast(e.message, 'err'); }
   const items = cartItems();
   if (!items.length) return viewCart();

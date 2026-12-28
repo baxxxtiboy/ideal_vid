@@ -76,3 +76,14 @@
 
 /* ---- Hamma tovar rasmi bir xil toza oq fonda */
 .timg,.pz-img,.crow .th,.prow .th{background:#fff}
+/* qor va til tugmalari (winter-kit) — sayt dizaynida: qora karta, oltin chiziq, Montserrat */
+html body .wk-bar{background:var(--card);border:1px solid var(--line2);box-shadow:0 8px 22px -10px #000;backdrop-filter:none;-webkit-backdrop-filter:none;padding:3px;gap:2px;font:700 10.5px/1 'Montserrat',sans-serif;letter-spacing:.09em}
+html body .wk-bar button{color:var(--gold);height:30px;min-width:30px;font:inherit;letter-spacing:inherit}
+html body .wk-bar button:hover{background:rgba(212,175,55,.12)}
+html body .wk-bar button:focus-visible{outline:2px solid var(--gold)}
+html body .wk-bar button[aria-pressed="false"]{opacity:.45}
+html body .wk-bar .wk-ico{font-size:15px}
+html body .wk-menu{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line2);box-shadow:0 24px 60px -24px #000;color:var(--txt);font:600 12px/1.2 'Montserrat',sans-serif;border-radius:18px}
+html body .wk-row input{accent-color:var(--gold)}
+html body .wk-menu button{background:var(--card2);border:1px solid var(--line);color:var(--txt);height:30px;border-radius:99px;font:700 10.5px 'Montserrat';letter-spacing:.09em;text-transform:uppercase}
+html body .wk-menu button:hover,html body .wk-menu button[aria-pressed="true"]{background:var(--grad);color:var(--gold-ink);border-color:transparent}

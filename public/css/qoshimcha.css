@@ -87,3 +87,10 @@ html body .wk-menu{background:linear-gradient(180deg,var(--card),var(--bg2));bor
 html body .wk-row input{accent-color:var(--gold)}
 html body .wk-menu button{background:var(--card2);border:1px solid var(--line);color:var(--txt);height:30px;border-radius:99px;font:700 10.5px 'Montserrat';letter-spacing:.09em;text-transform:uppercase}
 html body .wk-menu button:hover,html body .wk-menu button[aria-pressed="true"]{background:var(--grad);color:var(--gold-ink);border-color:transparent}
+/* qor/til tugmalari navbar ichida: brend chapda, tugmalar o'ngda bir qatorda */
+html body:has(.head) .wk-bar{top:calc((var(--head) - 36px) / 2)!important;left:auto!important;right:12px!important;background:transparent;border-color:transparent;box-shadow:none;padding:2px}
+html body:has(.head) .wk-bar button{height:30px}
+body:has(.wk-bar) .head{justify-content:flex-start;padding-right:96px}
+body:has(.wk-bar) .head .tag{right:88px}
+html body:has(.head) .wk-menu{left:auto;right:0}
+@media (max-width:400px){body:has(.wk-bar) .head .brand{font-size:13px;letter-spacing:.08em}}

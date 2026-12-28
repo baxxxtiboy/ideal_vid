@@ -143,7 +143,7 @@ function orderOut(o, admin = false) {
   const out = {
     id: o.id, no: o.no, createdAt: o.createdAt, acceptedAt: o.acceptedAt || null, status: o.status, kind: o.kind,
     total: o.total, paid: paidOf(o), owed: owedOf(o), comment: o.comment || '', items: o.items,
-    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, taxiAt: o.taxiAt || null, byTaxi: !U.ADDRESS_REQUIRED.includes(o.userSnap.region), deliveredAt: o.deliveredAt || null, recvPhoto: fileUrl(o.recvPhoto),
+    subtotal: o.subtotal || o.total, discount: o.discount || null, prepAt: o.prepAt || null, taxiAt: o.taxiAt || null, byTaxi: !U.ADDRESS_REQUIRED.includes(o.userSnap.region), deliveredAt: o.deliveredAt || null, recvPhoto: fileUrl(o.recvPhoto), rated: o.rated || 0,
     debt: o.debt || null,
     payments: o.payments.map((p) => ({
       id: p.id, amount: p.amount, method: p.method, purpose: p.purpose, status: p.status, at: p.at,
@@ -603,6 +603,24 @@ app.post('/api/orders/:id/received', auth(), wrap(async (req, res) => {
   const f = await store.getFile(o.recvPhoto).catch(() => null);
   bot.notifyAdmin(`📦 <b>Mijoz yukni oldi — №${o.no}</b>\n👤 ${bot.esc(o.userSnap.name)} ${bot.esc(o.userSnap.phone)}`, { chek: f ? { buf: f.buf, mime: f.mime } : null })
     .catch((e) => console.error('notify:', e.message));
+}));
+
+// Yuk qabul qilingach bitta baho buyurtmadagi barcha mahsulotlarga yoziladi
+app.post('/api/orders/:id/review', auth(), wrap(async (req, res) => {
+  limit(req, 'review', 20);
+  const o = store.get('orders', req.params.id), b = req.body || {};
+  if (!o || o.userId !== req.user.id) throw bad('Buyurtma topilmadi', 404);
+  if (o.status !== 'delivered') throw bad("Baho yukni qabul qilganingizdan keyin qo'yiladi");
+  const stars = Math.round(Number(b.stars));
+  if (!(stars >= 1 && stars <= 5)) throw bad('1 dan 5 gacha yulduz tanlang');
+  const text = str(b.text, 500), t = now();
+  for (const pid of new Set(o.items.map((i) => i.pid))) {
+    if (!store.get('products', pid)) continue;
+    await store.put('reviews', { id: pid + ':' + req.user.id, pid, uid: req.user.id, name: req.user.name, stars, text, at: t });
+  }
+  o.rated = stars;
+  await store.put('orders', o);
+  res.json({ order: orderOut(o) });
 }));
 
 /* ---- admin */

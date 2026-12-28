@@ -76,6 +76,28 @@ function paymentsHtml(o) {
     <div style="flex:1;min-width:0"><b>${lab[p.purpose] || ''}</b><div class="dim" style="font-size:11px">${fmtDT(p.at)} · ${METH[p.method] || p.method}${p.note ? ' · ' + esc(p.note) : ''}</div></div>
     <div class="tr"><b class="gold">${money(p.amount)}</b><div><span class="st-chip ${st[p.status][0]}">${st[p.status][1]}</span></div></div></div>`).join('');
 }
+/** Yuk qabul qilingach: bitta baho buyurtmadagi barcha mahsulotlarga yoziladi */
+function openRate(o) {
+  let stars = 0;
+  const s = openSheet(`${sheetTitle(`№${o.no} — mahsulotlarni baholang`)}
+    <p class="muted" style="margin:0 0 12px;font-size:13.5px">Bahoingiz buyurtmadagi barcha mahsulotlarga (${o.items.length} ta) yoziladi.</p>
+    <div class="rv-pick" id="rp">${[1, 2, 3, 4, 5].map((i) => `<button data-s="${i}" aria-label="${i} yulduz">★</button>`).join('')}</div>
+    <textarea class="plain" id="rt" rows="2" maxlength="500" placeholder="Fikringizni yozing (ixtiyoriy)…"></textarea>
+    <button class="btn block" id="rs" style="margin-top:10px">${ic('send')} Baholash</button>
+    <button class="link block" id="rl" style="margin-top:10px;width:100%">Keyinroq</button>`);
+  $('#rp', s.el).onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; stars = +b.dataset.s; $$('#rp button', s.el).forEach((x) => x.classList.toggle('on', +x.dataset.s <= stars)); hap('light'); };
+  $('#rl', s.el).onclick = () => s.close();
+  $('#rs', s.el).onclick = async () => {
+    if (!stars) return toast('Yulduzcha tanlang', 'err');
+    const b = $('#rs', s.el); b.classList.add('spin'); b.disabled = true;
+    try {
+      await api(`/orders/${o.id}/review`, { method: 'POST', body: { stars, text: $('#rt', s.el).value } });
+      toast('Rahmat! Bahoingiz saqlandi', 'ok'); s.close();
+      $$('.sheet-back').forEach((x) => x.remove()); document.body.classList.remove('noscroll');
+      G.loadProducts().catch(() => {}); if (G.tab === 'profile') viewProfile();
+    } catch (err) { toast(err.message, 'err'); b.classList.remove('spin'); b.disabled = false; }
+  };
+}
 function openOrder(o) {
   if (!o) return;
   const s = openSheet(`${sheetTitle(`Buyurtma №${o.no}`)}
@@ -86,10 +108,12 @@ function openOrder(o) {
     ${o.comment ? `<div class="kvs" style="margin-top:12px"><div><span>Izoh</span><b>${esc(o.comment)}</b></div></div>` : ''}
     ${o.kind === 'debt' ? `<div class="kvs" style="margin-top:12px"><div><span>To'langan</span><b class="ok">${money(o.paid)}</b></div><div><span>Qoldiq qarz</span><b class="gold">${money(o.owed)}</b></div></div>${dueHtml(o)}` : ''}
     ${o.status === 'accepted' && o.taxiAt ? `<button class="btn block" id="recv" style="margin-top:12px">${ic('camera')} Qabul qildim</button>` : ''}
+    ${o.status === 'delivered' && !o.rated ? `<button class="btn ghost block" id="rate" style="margin-top:12px">${ic('star')} Mahsulotlarni baholash</button>` : ''}
     ${o.recvPhoto ? `<div class="sect">Qabul qilingan yuk</div><img class="chek" style="width:120px;height:auto" data-lb="${esc(asset(o.recvPhoto))}" src="${esc(asset(o.recvPhoto))}" alt="yuk">` : ''}
     <div class="sect">To'lovlar</div>${paymentsHtml(o)}
     <button class="btn ghost block" style="margin-top:16px" id="again">${ic('rotate-ccw')} Qayta buyurtma</button>`, { cls: 'wide' });
   s.el.onclick = (e) => { const i = e.target.closest('[data-lb]'); if (i) lightbox(i.dataset.lb); };
+  if ($('#rate', s.el)) $('#rate', s.el).onclick = () => { s.close(); openOrder(o); openRate(o); };
   const rb = $('#recv', s.el);
   if (rb) rb.onclick = () => {
     // rasm yuborilmaguncha bu oyna yopilmaydi (X yo'q, fon bosilsa ham yopilmaydi)
@@ -101,7 +125,7 @@ function openOrder(o) {
       const box = $('#cupl', c.el); box.classList.add('spin');
       try {
         const r = await api(`/orders/${o.id}/received`, { method: 'POST', body: { photo: await readImage(f, 1280, 0.8) } });
-        hap('ok'); toast('Rahmat! Yuk qabul qilindi', 'ok'); c.close(); s.close(); openOrder(r.order);
+        hap('ok'); toast('Rahmat! Yuk qabul qilindi', 'ok'); c.close(); s.close(); openOrder(r.order); openRate(r.order);
       } catch (err) { toast(err.message, 'err'); box.classList.remove('spin'); e.target.value = ''; }
     };
   };
